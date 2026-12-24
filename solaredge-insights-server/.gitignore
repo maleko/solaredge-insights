@@ -6,6 +6,7 @@ coverage
 tmp/*
 !tmp/.gitkeep
 data/rates.json
+data/bills.json
 *.sqlite
 *.sqlite-*
 temporal.db*

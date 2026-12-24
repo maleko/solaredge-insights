@@ -7,12 +7,13 @@ interface EnergySeries {
 }
 
 export interface MeterTelemetry {
-  meters: Record<string, { exportEnergy?: EnergySeries }>;
+  meters: Record<string, { exportEnergy?: EnergySeries; importEnergy?: EnergySeries }>;
 }
 
 export interface DayEnergy {
   production: EnergySeries[];
   feedIn: EnergySeries[];
+  purchased: EnergySeries[];
 }
 
 export interface SolarEdgeSite {
@@ -71,7 +72,7 @@ async function get<T>(site: SolarEdgeSite, resource: string, from: DateTime, to:
 export async function fetchDayEnergy(site: SolarEdgeSite, day: string): Promise<DayEnergy> {
   const start = DateTime.fromISO(day, { zone: site.timeZone });
   const end = DateTime.min(start.plus({ days: 1 }), DateTime.now().setZone(site.timeZone));
-  const energy: DayEnergy = { production: [], feedIn: [] };
+  const energy: DayEnergy = { production: [], feedIn: [], purchased: [] };
 
   // The day on which daylight saving ends has 25 hours, so it needs a second request.
   for (let from = start; from < end; from = from.plus({ hours: MAX_HOURS_PER_REQUEST })) {
@@ -79,6 +80,7 @@ export async function fetchDayEnergy(site: SolarEdgeSite, day: string): Promise<
     energy.production.push(await get<EnergySeries>(site, 'energy', from, to));
     const { meters } = await get<MeterTelemetry>(site, 'meters/telemetry', from, to);
     energy.feedIn.push(...Object.values(meters).flatMap(({ exportEnergy }) => exportEnergy ?? []));
+    energy.purchased.push(...Object.values(meters).flatMap(({ importEnergy }) => importEnergy ?? []));
   }
   return energy;
 }
@@ -101,6 +103,7 @@ function sumByLocalHour(series: EnergySeries[], timeZone: string): Map<string, n
 export function toMeterReadings(energy: DayEnergy, day: string, timeZone: string): MeterReading[] {
   const production = sumByLocalHour(energy.production, timeZone);
   const feedIn = sumByLocalHour(energy.feedIn, timeZone);
+  const purchased = sumByLocalHour(energy.purchased, timeZone);
   const readings: MeterReading[] = [];
 
   const start = DateTime.fromISO(day, { zone: timeZone });
@@ -118,6 +121,7 @@ export function toMeterReadings(energy: DayEnergy, day: string, timeZone: string
       { meterType: 'Production', timestamp, value: produced },
       { meterType: 'FeedIn', timestamp, value: exported },
       { meterType: 'SelfConsumption', timestamp, value: selfConsumed },
+      { meterType: 'Purchased', timestamp, value: purchased.get(timestamp) ?? null },
     );
   }
   return readings;

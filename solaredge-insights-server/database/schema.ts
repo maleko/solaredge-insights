@@ -7,6 +7,27 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 import type { Schedule } from '#lib/rates'
 
+export class BillSchema extends BaseModel {
+  static $columns = ['amountInDollars', 'endDate', 'feedInInKwh', 'gridImportInKwh', 'id', 'note', 'retailer', 'startDate'] as const
+  $columns = BillSchema.$columns
+  @column()
+  declare amountInDollars: number | null
+  @column()
+  declare endDate: string
+  @column()
+  declare feedInInKwh: number | null
+  @column()
+  declare gridImportInKwh: number | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare note: string | null
+  @column()
+  declare retailer: string
+  @column()
+  declare startDate: string
+}
+
 export class ElectricRateSchema extends BaseModel {
   static $columns = ['endDate', 'feedInCostInDollars', 'id', 'offPeakCostInDollars', 'peakCostInDollars', 'retailer', 'schedule', 'shoulderCostInDollars', 'startDate'] as const
   $columns = ElectricRateSchema.$columns

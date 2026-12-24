@@ -28,7 +28,7 @@ export function isUsableBatteryDay({ day, retrievedOn, home, gridImport, gridExp
 }
 
 // The samples are instants in kW, so they give the shape of the day and the metered total gives the amount.
-function spread(total: number | null, power: Array<number | null>): number[] {
+export function spread(total: number | null, power: Array<number | null>): number[] {
   const sum = power.reduce<number>((acc, value) => acc + (value ?? 0), 0);
   return power.map((value) => (total ?? 0) * (sum > 0 ? (value ?? 0) / sum : 1 / power.length));
 }

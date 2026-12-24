@@ -47,17 +47,17 @@ test.group('SolarEdge activities', (group) => {
     };
   });
 
-  test('stores each hour of the three meters', async ({ assert, cleanup }) => {
+  test('stores each hour of the four meters', async ({ assert, cleanup }) => {
     cleanup((await stubFixture()).restore);
     await retrieveReadings(DAY);
-    assert.lengthOf(await Reading.all(), 3 * 24);
+    assert.lengthOf(await Reading.all(), 4 * 24);
   });
 
   test('creates no duplicates when a day is stored twice', async ({ assert, cleanup }) => {
     cleanup((await stubFixture()).restore);
     await retrieveReadings(DAY);
     await retrieveReadings(DAY);
-    assert.lengthOf(await Reading.all(), 3 * 24);
+    assert.lengthOf(await Reading.all(), 4 * 24);
   });
 
   test('replaces a stored value', async ({ assert, cleanup }) => {

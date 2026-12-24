@@ -1,0 +1,101 @@
+import testUtils from '@adonisjs/core/services/test_utils';
+import { test } from '@japa/runner';
+import Bill from '#models/bill';
+import ElectricRate from '#models/electric_rate';
+import Reading from '#models/reading';
+import { storeFranklinDay } from '#temporal/activities/store_franklin_day';
+import { buildBill, buildFranklinPower, buildFranklinTotals, buildRate } from '../helpers.js';
+
+const WATT_HOURS = { SelfConsumption: 2000, FeedIn: 3000, Purchased: 4000 };
+
+function storeDay(day: string) {
+  return Reading.createMany(
+    Object.entries(WATT_HOURS).map(([meterType, value]) => ({
+      siteId: '12345',
+      meterType,
+      timestamp: `${day} 12:00:00`,
+      day,
+      value,
+      retrievedOn: '2021-12-01',
+    })),
+  );
+}
+
+test.group('insights', (group) => {
+  group.each.setup(() => testUtils.db().truncate());
+  group.each.setup(async () => {
+    await ElectricRate.create(buildRate());
+    await storeDay('2021-10-10');
+    await storeDay('2021-10-12');
+  });
+
+  test('GET /insights returns one bucket per month', async ({ client, assert }) => {
+    await storeDay('2021-11-01');
+    const response = await client.get('/insights');
+    assert.deepEqual(
+      response.body().buckets.map(({ key }: { key: string }) => key),
+      ['2021-10', '2021-11'],
+    );
+  });
+
+  test('GET /insights returns the energy in kWh', async ({ client, assert }) => {
+    const { totals } = (await client.get('/insights')).body();
+    assert.deepEqual([totals.solarToHome, totals.solarToGrid, totals.gridToHome], [4, 6, 8]);
+  });
+
+  test('GET /insights returns the savings', async ({ client, assert }) => {
+    const { totals } = (await client.get('/insights')).body();
+    assert.closeTo(totals.solarSaving + totals.feedInSaving, 4 * 0.2 + 6 * 0.05, 1e-9);
+  });
+
+  test('GET /insights returns one bucket per hour for a day', async ({ client, assert }) => {
+    const { buckets } = (await client.get('/insights').qs({ period: '2021-10-10' })).body();
+    assert.equal(buckets[0].key, '2021-10-10 12:00:00');
+  });
+
+  test('GET /insights counts the days without readings', async ({ client, assert }) => {
+    const response = await client.get('/insights').qs({ period: '2021-10' });
+    assert.equal(response.body().daysWithoutReadings, 1);
+  });
+
+  test('GET /insights counts the days without a rate', async ({ client, assert }) => {
+    await ElectricRate.query().delete();
+    const response = await client.get('/insights');
+    assert.equal(response.body().daysWithoutRate, 2);
+  });
+
+  test('GET /insights compares a bill with the savings of its whole period', async ({ client, assert }) => {
+    await Bill.create(buildBill());
+    const { bills } = (await client.get('/insights').qs({ period: '2021-10-12' })).body();
+    assert.closeTo(bills[0].saving, 4 * 0.2 + 6 * 0.05, 1e-9);
+  });
+
+  test('GET /insights uses the battery readings of a day that has both', async ({ client, assert }) => {
+    await storeFranklinDay(buildFranklinPower(3, '2021-10-10'), buildFranklinTotals('2021-10-10'));
+    const { totals } = (await client.get('/insights').qs({ period: '2021-10-10' })).body();
+    assert.closeTo(totals.solarToGrid, 11.373, 1e-9);
+  });
+
+  test('GET /insights rejects the period {$self}')
+    .with(['2021-13', 'last-year', '2021-02-30'])
+    .run(async ({ client, assert }, period) => {
+      const response = await client.get('/insights').qs({ period });
+      assert.equal(response.status(), 422);
+    });
+
+  test('GET /insights reports that no readings are stored', async ({ client, assert }) => {
+    await Reading.query().delete();
+    const response = await client.get('/insights');
+    assert.equal(response.status(), 404);
+  });
+
+  test('GET / returns the dashboard', async ({ client, assert }) => {
+    const response = await client.get('/');
+    assert.include(response.header('content-type'), 'text/html');
+  });
+
+  test('GET /dashboard.js returns the script', async ({ client, assert }) => {
+    const response = await client.get('/dashboard.js');
+    assert.include(response.header('content-type'), 'javascript');
+  });
+});
