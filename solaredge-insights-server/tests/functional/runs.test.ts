@@ -8,6 +8,7 @@ const TOTALS = {
   feedInCost: 1,
   selfConsumptionCost: 2,
   totalCostSavings: 3,
+  batteryDays: 0,
   daysWithoutReadings: [],
 };
 const RANGE = { startDate: TOTALS.startDate, endDate: TOTALS.endDate };

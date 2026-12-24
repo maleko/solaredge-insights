@@ -15,7 +15,8 @@ export default await Env.create(new URL('../', import.meta.url), {
 
   BASE_SOLAREDGE_URL: Env.schema.string({ format: 'url', tld: false }),
   SITE_ID: Env.schema.string(),
-  API_KEY: Env.schema.secret(),
+  SOLAREDGE_CLIENT_ID: Env.schema.string(),
+  SOLAREDGE_CLIENT_SECRET: Env.schema.secret(),
   SITE_TIMEZONE: (name, value) => {
     if (!value || !IANAZone.isValidZone(value)) {
       throw new Error(`${name} must be an IANA time zone such as Australia/Melbourne`);

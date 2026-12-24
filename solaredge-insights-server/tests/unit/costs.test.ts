@@ -3,8 +3,6 @@ import { calculateCosts, getCost } from '#lib/costs';
 import { toMeterReadings } from '#lib/solaredge';
 import { buildRate, readFixtureDay, useTimeZone } from '../helpers.js';
 
-const FIXTURE_DAY = { startDate: '2021-10-10', endDate: '2021-10-10' };
-
 test.group('costs', () => {
   test('{time} costs {cost} per kWh')
     .with([
@@ -17,12 +15,12 @@ test.group('costs', () => {
     });
 
   test('calculates the feed-in cost of a fixture day', async ({ assert }) => {
-    const readings = toMeterReadings(await readFixtureDay(), FIXTURE_DAY);
+    const readings = toMeterReadings(await readFixtureDay(), '2021-10-10', 'Australia/Melbourne');
     assert.closeTo(calculateCosts(readings, [buildRate()]).feedInCost, 0.57615, 1e-9);
   });
 
   test('calculates the self-consumption cost of a fixture day', async ({ assert }) => {
-    const readings = toMeterReadings(await readFixtureDay(), FIXTURE_DAY);
+    const readings = toMeterReadings(await readFixtureDay(), '2021-10-10', 'Australia/Melbourne');
     assert.closeTo(calculateCosts(readings, [buildRate()]).selfConsumptionCost, 3.6323, 1e-9);
   });
 
