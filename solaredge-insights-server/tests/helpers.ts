@@ -32,7 +32,8 @@ export async function readFixtureReplies() {
 
 export async function readFixtureDay(): Promise<DayEnergy> {
   const { energy, meters } = await readFixtureReplies();
-  return { production: [energy], feedIn: [meters.meters['M-GRID-001'].exportEnergy] };
+  const { exportEnergy, importEnergy } = meters.meters['M-GRID-001'];
+  return { production: [energy], feedIn: [exportEnergy], purchased: [importEnergy] };
 }
 
 export async function captureError(run: () => unknown): Promise<Error> {
@@ -106,5 +107,17 @@ export function buildFranklinTotals(date = '2026-11-03'): FranklinDailyTotalsRes
       v2l_import: 0,
     },
     raw: { kwhUtiInArray: [34.18] },
+  };
+}
+
+export function buildBill(overrides: Record<string, unknown> = {}) {
+  return {
+    retailer: 'Test Energy',
+    startDate: '2021-10-01',
+    endDate: '2021-10-31',
+    amountInDollars: 60,
+    gridImportInKwh: 310,
+    feedInInKwh: 420,
+    ...overrides,
   };
 }

@@ -10,7 +10,7 @@ Just a fun analysis of how much you have saved from installing a SolarEdge PV sy
 - Electric Rates - Get them from your bill
 - Only for a FranklinWH battery: [uv](https://docs.astral.sh/uv/) and your FranklinWH app login
 
-The application is an [AdonisJS](https://adonisjs.com) API in `solaredge-insights-server/`. Readings and rates are stored in one SQLite file. Run every command below from `solaredge-insights-server/`, unless it says otherwise.
+The application is an [AdonisJS](https://adonisjs.com) application in `solaredge-insights-server/`. Readings, rates and bills are stored in one SQLite file. Run every command below from `solaredge-insights-server/`, unless it says otherwise.
 
 # Setup
 
@@ -106,15 +106,32 @@ The `status` in the reply is `COMPLETED` when the totals are final. With any oth
 
 The Temporal UI at http://localhost:8233 shows each run, and any activity that failed or is retrying.
 
+## Dashboard
+
+`npm run serve` starts the application. Open http://localhost:3333 to see where the electricity of your home came from, where your solar energy went, what you saved, and how that relates to your bills. Select a bar to go from a year to a month, a day and its hours.
+
+The dashboard shows the readings that are stored. It names the days that have no readings or no rate, because the totals do not include them. FranklinWH does not say where each kWh went, so on a battery day the home is assumed to take solar energy first, then the battery, then the grid. The total saving does not depend on this.
+
+### Importing bills
+
+```bash
+cp data/bills.example.json data/bills.json
+node ace bills:import data/bills.json
+```
+
+`data/bills.json` is git-ignored. An import replaces all the stored bills. `amountInDollars` is the charge for the period with the feed-in credit subtracted, and is negative for a net credit. It is not the balance of the account. Use `null` for a value that the bill does not state. Both days of the period are included, and bills must not overlap.
+
 ## HTTP API
 
-`npm run serve` (`node ace serve --hmr`) starts the API on http://localhost:3333. The worker must also be running. The API has no authentication, so keep `HOST` on `localhost`.
+`npm run serve` (`node ace serve --hmr`) starts the API on http://localhost:3333. The worker must also be running for `/runs`. The API has no authentication, so keep `HOST` on `localhost`.
 
 ```bash
 curl -X POST localhost:3333/runs -H 'Content-Type: application/json' -d '{"startDate":"2026-10-01","endDate":"2026-11-30"}'
 ```
 
 This returns the workflow ID. `GET /runs/<workflow ID>` returns the current totals and the `status` of the run.
+
+`GET /insights` returns the data of the dashboard for all the stored readings. Add `?period=2022`, `?period=2022-03` or `?period=2022-03-14` for a year, a month or a day.
 
 ## FranklinWH battery readings
 
@@ -170,7 +187,3 @@ npm run test.workflows  # workflow tests; starts a temporary Temporal server wit
 npm run lint
 npm run build
 ```
-
-# Things to improve
-
-- Add a UI so it's prettier to convince your better half

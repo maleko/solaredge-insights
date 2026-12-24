@@ -1,6 +1,6 @@
 import { test } from '@japa/runner';
 import { type DayEnergy, SolarEdgeRequestError, fetchDayEnergy, toMeterReadings } from '#lib/solaredge';
-import { captureError, readFixtureReplies, stubFetch, useTimeZone } from '../helpers.js';
+import { captureError, readFixtureDay, readFixtureReplies, stubFetch, useTimeZone } from '../helpers.js';
 
 const ZONE = 'Australia/Melbourne';
 const SITE = {
@@ -19,7 +19,7 @@ function buildDay(production: Array<[string, number | null]>, feedIn: Array<[str
   const series = (values: Array<[string, number | null]>) => [
     { unit: 'WH', values: values.map(([timestamp, value]) => ({ timestamp, value })) },
   ];
-  return { production: series(production), feedIn: series(feedIn) };
+  return { production: series(production), feedIn: series(feedIn), purchased: [] };
 }
 
 function valueAt(energy: DayEnergy, meterType: string, timestamp: string) {
@@ -28,6 +28,10 @@ function valueAt(energy: DayEnergy, meterType: string, timestamp: string) {
 }
 
 test.group('solaredge', () => {
+  test('stores the energy that the meters import as purchased', async ({ assert }) => {
+    assert.equal(valueAt(await readFixtureDay(), 'Purchased', '2021-10-10 00:00:00'), 613);
+  });
+
   test('requests the site energy and the meters of a day', async ({ assert, cleanup }) => {
     const { requests, restore } = await stubReplies();
     cleanup(restore);

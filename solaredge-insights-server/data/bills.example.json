@@ -1,0 +1,20 @@
+[
+  {
+    "retailer": "Example Energy",
+    "startDate": "2021-10-01",
+    "endDate": "2021-10-31",
+    "amountInDollars": 62.5,
+    "gridImportInKwh": 310,
+    "feedInInKwh": 420,
+    "note": null
+  },
+  {
+    "retailer": "Example Energy",
+    "startDate": "2021-11-01",
+    "endDate": "2021-11-30",
+    "amountInDollars": -8.2,
+    "gridImportInKwh": null,
+    "feedInInKwh": null,
+    "note": "Only the amount is known"
+  }
+]
