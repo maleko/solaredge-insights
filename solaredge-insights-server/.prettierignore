@@ -1,1 +1,4 @@
-lib
+build
+.adonisjs
+database/schema.ts
+tests/fixtures

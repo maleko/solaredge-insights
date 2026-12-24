@@ -1,0 +1,105 @@
+import { execFileSync } from 'node:child_process';
+import app from '@adonisjs/core/services/app';
+import { test } from '@japa/runner';
+import { ApplicationFailure } from '@temporalio/common';
+import { TestWorkflowEnvironment } from '@temporalio/testing';
+import { Worker } from '@temporalio/worker';
+import type { DateRange } from '#lib/dates';
+import { getRunResult } from '#temporal/run_result';
+import { getCurrentResults, startFranklinRun, startRun } from '#temporal/runs';
+import { FRANKLINWH_TASK_QUEUE, SOLAREDGE_TASK_QUEUE } from '#temporal/task_queues';
+import { buildFranklinPower, buildFranklinTotals, captureError } from '../helpers.js';
+
+const TWO_MONTHS = { startDate: '2021-01-30', endDate: '2021-02-02' };
+const COSTS = { feedInCost: 1, selfConsumptionCost: 2, totalCostSavings: 3 };
+
+let env: TestWorkflowEnvironment;
+
+async function runWithWorker<T>(activities: object, run: () => Promise<T>): Promise<T> {
+  const worker = await Worker.create({
+    connection: env.nativeConnection,
+    taskQueue: SOLAREDGE_TASK_QUEUE,
+    workflowsPath: app.makePath('src/temporal/workflows'),
+    activities,
+  });
+  return worker.runUntil(run);
+}
+
+test.group('workflows', (group) => {
+  group.setup(async () => {
+    const path = execFileSync('which', ['temporal'], { encoding: 'utf8' }).trim();
+    env = await TestWorkflowEnvironment.createLocal({ server: { executable: { type: 'existing-path', path } } });
+    return () => env.teardown();
+  });
+
+  test('adds the costs of each month', async ({ assert }) => {
+    const activities = { retrieveReadings: async () => null, calculateCostsFromReadings: async () => COSTS };
+    const result = await runWithWorker(activities, async () => (await startRun(env.client, TWO_MONTHS)).result());
+    assert.deepEqual(result, { ...TWO_MONTHS, feedInCost: 2, selfConsumptionCost: 4, totalCostSavings: 6 });
+  });
+
+  test('requests one range per month', async ({ assert }) => {
+    const ranges: DateRange[] = [];
+    const activities = {
+      retrieveReadings: async ({ startDate, endDate }: DateRange) => {
+        ranges.push({ startDate, endDate });
+      },
+      calculateCostsFromReadings: async () => COSTS,
+    };
+    await runWithWorker(activities, async () => (await startRun(env.client, TWO_MONTHS)).result());
+    assert.deepEqual(ranges, [
+      { startDate: '2021-01-30', endDate: '2021-01-31' },
+      { startDate: '2021-02-01', endDate: '2021-02-02' },
+    ]);
+  });
+
+  test('answers the current results query', async ({ assert }) => {
+    const activities = { retrieveReadings: async () => null, calculateCostsFromReadings: async () => COSTS };
+    const totals = await runWithWorker(activities, async () => {
+      const handle = await startRun(env.client, TWO_MONTHS);
+      await handle.result();
+      return getCurrentResults(env.client, handle.workflowId);
+    });
+    assert.equal(totals.totalCostSavings, 6);
+  });
+
+  test('fails the run when a request is non-retryable', async ({ assert }) => {
+    const activities = {
+      retrieveReadings: async () => {
+        throw ApplicationFailure.nonRetryable('HTTP status 403');
+      },
+      calculateCostsFromReadings: async () => COSTS,
+    };
+    await runWithWorker(activities, async () => {
+      const handle = await startRun(env.client, TWO_MONTHS);
+      const error = await captureError(() => getRunResult(handle));
+      assert.include(error.message, 'HTTP status 403');
+    });
+  });
+
+  test('stores what the franklinwh task queue returns for each day', async ({ assert }) => {
+    const stored: string[] = [];
+    const franklinWorker = await Worker.create({
+      connection: env.nativeConnection,
+      taskQueue: FRANKLINWH_TASK_QUEUE,
+      activities: {
+        fetch_franklinwh_power_samples: async ({ date }: { date: string }) => buildFranklinPower(3, date),
+        fetch_franklinwh_daily_totals: async ({ date }: { date: string }) => buildFranklinTotals(date),
+      },
+    });
+    const activities = {
+      storeFranklinDay: async (power: { date: string; samples: unknown[] }, daily: { totals: { day: string } }) => {
+        stored.push(`${power.date} ${power.samples.length} ${daily.totals.day}`);
+      },
+    };
+    await franklinWorker.runUntil(() =>
+      runWithWorker(activities, async () => (await startFranklinRun(env.client, TWO_MONTHS)).result()),
+    );
+    assert.deepEqual(stored, [
+      '2021-01-30 3 2021-01-30',
+      '2021-01-31 3 2021-01-31',
+      '2021-02-01 3 2021-02-01',
+      '2021-02-02 3 2021-02-02',
+    ]);
+  });
+});

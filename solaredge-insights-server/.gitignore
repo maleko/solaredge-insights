@@ -1,5 +1,13 @@
+node_modules
+build
 dist
 coverage
-node_modules
+.adonisjs
+tmp/*
+!tmp/.gitkeep
+data/rates.json
+*.sqlite
+*.sqlite-*
+temporal.db*
 test/cost-results.json
 .env
