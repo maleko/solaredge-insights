@@ -29,7 +29,7 @@ Set these values in `.env`:
 | `SITE_ID`, `API_KEY` | Your SolarEdge site and key |
 | `SITE_TIMEZONE` | The [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) of the site, for example `Australia/Melbourne` |
 | `DB_PATH` | The SQLite file. A relative path starts at the application root |
-| `FRANKLINWH_*` | Only for a FranklinWH battery |
+| `FRANKLINWH_*` | Only for a FranklinWH battery. Keep the password in single quotes |
 
 The application checks the variables when it starts and names one that is missing. Then create the database. It is safe to run this again:
 
@@ -77,14 +77,18 @@ npm run workflow -- --start 2019-08-19 --end 2019-12-31
 The result looks like this:
 
 ```json
-{"startDate":"2019-08-19","endDate":"2019-12-31","feedInCost":170.63,"selfConsumptionCost":481.79,"totalCostSavings":652.42}
+{"startDate":"2019-08-19","endDate":"2019-12-31","feedInCost":170.63,"selfConsumptionCost":481.79,"totalCostSavings":652.42,"daysWithoutReadings":[]}
 ```
+
+`daysWithoutReadings` lists the days for which SolarEdge sent no feed-in or no self-consumption readings. The totals do not include their missing readings.
 
 Add `--refresh` to request days that are already stored. To see the current totals of a run, use its start date or its workflow ID:
 
 ```bash
 npm run query -- 2019-08-19
 ```
+
+The `status` in the reply is `COMPLETED` when the totals are final. With any other status they cover only the months that are done.
 
 The Temporal UI at http://localhost:8233 shows each run, and any activity that failed or is retrying.
 
@@ -96,7 +100,7 @@ The Temporal UI at http://localhost:8233 shows each run, and any activity that f
 curl -X POST localhost:3333/runs -H 'Content-Type: application/json' -d '{"startDate":"2019-08-19","endDate":"2019-12-31"}'
 ```
 
-This returns the workflow ID. `GET /runs/<workflow ID>` returns the current totals.
+This returns the workflow ID. `GET /runs/<workflow ID>` returns the current totals and the `status` of the run.
 
 ## FranklinWH battery readings
 
@@ -112,12 +116,14 @@ Then, from `solaredge-insights-server/`:
 node ace franklinwh:pull --start 2026-11-01 --end 2026-11-30
 ```
 
+A day that was pulled before it ended is incomplete until you pull it again: its `retrieved_on` in `franklin_days` is not later than its `day`.
+
 The readings are stored only. They don't change the savings yet.
 
 # How readings are retrieved
 
 - SolarEdge allows 300 API requests a day, and one month per request at hourly resolution ([Monitoring API V1 document, "Site Energy – Detailed"](https://web.archive.org/web/20240320220740/https://knowledge-center.solaredge.com/sites/kc/files/se_monitoring_api.pdf)). A run makes one request per calendar month, so a full year takes 12.
-- A run makes no request for days that are already stored. The current day is always requested again, because it is incomplete.
+- A run makes no request for days that are already stored. A day is requested again until it has been retrieved at least two days later with no missing hours, because an inverter can upload its readings late. Use `--refresh` when readings changed after that.
 
 # Development
 

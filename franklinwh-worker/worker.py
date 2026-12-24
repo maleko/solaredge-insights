@@ -21,6 +21,37 @@ from temporalio.worker import Worker
 
 TASK_QUEUE = "franklinwh"
 REQUIRED_ENV = ("FRANKLINWH_EMAIL", "FRANKLINWH_PASSWORD", "FRANKLINWH_GATEWAY_ID")
+POWER_CHANNELS = {
+    "solar": ("powerSolarHomeArray", "powerSolarGirdArray", "powerSolarFhpArray"),
+    "grid": ("powerGirdHomeArray", "powerGirdFhpArray"),
+    "battery_discharge": ("powerFhpHomeArray", "powerFhpGirdArray"),
+    "battery_charge": ("powerSolarFhpArray", "powerGirdFhpArray"),
+    "generator": ("powerGenHomeArray", "powerGenFhpArray"),
+    "v2l": ("powerV2lHomeArray", "powerV2lFhpArray"),
+    "home": (
+        "powerSolarHomeArray",
+        "powerGirdHomeArray",
+        "powerFhpHomeArray",
+        "powerGenHomeArray",
+        "powerV2lHomeArray",
+    ),
+    "grid_import": ("powerGirdHomeArray", "powerGirdFhpArray"),
+    "grid_export": ("powerSolarGirdArray", "powerFhpGirdArray"),
+    "battery_soc": ("socArray",),
+    "kwh_total": ("kwhTotalArray",),
+    "run_status": ("runStatusArray",),
+}
+ENERGY_CHANNELS = {
+    "solar": ("kwhSuArray",),
+    "generator": ("kwhGenArray",),
+    "grid_import": ("kwhUtiInArray",),
+    "grid_export": ("kwhUtiOutArray",),
+    "battery_charge": ("kwhFhpChgArray",),
+    "battery_discharge": ("kwhFhpDiArray",),
+    "home": ("kwhLoadArray",),
+    "v2l_export": ("kwhV2lToHomeArray",),
+    "v2l_import": ("kwhV2lToFhpArray",),
+}
 LOGIN_PATH = "/hes-gateway/terminal/initialize/appUserOrInstallerLogin"
 
 # These loggers print the login token or the gateway ID below WARNING.
@@ -64,8 +95,13 @@ class HistoryClient(Client):
             raise request_error(LOGIN_PATH, f"HTTP {status}") from None
         except httpx.HTTPError as error:
             raise request_error(LOGIN_PATH, type(error).__name__) from None
-        except (ValueError, KeyError, TypeError):
-            raise request_error(LOGIN_PATH, "unexpected reply") from None
+        except ValueError:
+            raise request_error(LOGIN_PATH, "reply is not JSON") from None
+        except (KeyError, TypeError):
+            self.token = None
+        # A retry sends the password again, and repeated failures can lock the account.
+        if not self.token:
+            raise login_error("reply has no token")
 
     async def _get(self, url: str, params: dict | None = None) -> dict:
         path = urlsplit(url).path
@@ -129,13 +165,19 @@ def parse_day(request: dict) -> str:
     )
 
 
-def has_energy(result: dict) -> bool:
-    return any(
-        value is not None
-        for key, values in result.items()
-        if key.startswith("kwh") and isinstance(values, list)
-        for value in values
-    )
+def has_value(raw: dict, channel: str, index: int) -> bool:
+    values = raw.get(channel) or []
+    return index < len(values) and values[index] is not None
+
+
+def without_missing(parsed: dict, raw: dict, channels: dict[str, tuple[str, ...]], index: int) -> dict:
+    """The library reads a missing channel as 0. A field with no channel present becomes None."""
+    return {
+        field: value
+        if field not in channels or any(has_value(raw, name, index) for name in channels[field])
+        else None
+        for field, value in parsed.items()
+    }
 
 
 class FranklinWHActivities:
@@ -146,18 +188,21 @@ class FranklinWHActivities:
     async def power_samples(self, request: dict) -> dict:
         day = parse_day(request)
         power = await self.client.get_power_by_day(day)
-        return {
-            "date": day,
-            "samples": [asdict(sample) for sample in power.samples],
-            "raw": self.client.last_result,
-        }
+        raw = self.client.last_result
+        samples = [
+            without_missing(asdict(sample), raw, POWER_CHANNELS, index)
+            for index, sample in enumerate(power.samples)
+        ]
+        return {"date": day, "samples": samples, "raw": raw}
 
     @activity.defn(name="fetch_franklinwh_daily_totals")
     async def daily_totals(self, request: dict) -> dict:
         day = parse_day(request)
         totals = await self.client.get_electric_daily(day)
         raw = self.client.last_result
-        return {"date": day, "totals": asdict(totals) if has_energy(raw) else None, "raw": raw}
+        parsed = without_missing(asdict(totals), raw, ENERGY_CHANNELS, 0)
+        has_energy = any(parsed[field] is not None for field in ENERGY_CHANNELS)
+        return {"date": day, "totals": parsed if has_energy else None, "raw": raw}
 
 
 def read_credentials() -> tuple[str, ...]:

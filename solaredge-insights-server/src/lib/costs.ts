@@ -12,6 +12,8 @@ export interface Costs {
   totalCostSavings: number;
 }
 
+export const COSTED_METERS = ['FeedIn', 'SelfConsumption'];
+
 const COST_FIELD = {
   peak: 'peakCostInDollars',
   shoulder: 'shoulderCostInDollars',
@@ -22,6 +24,15 @@ export function getCost(rate: RatePeriod, timestamp: string): number {
   // The timestamp is site-local text, so its hour is correct in any machine time zone.
   const hour = Number(timestamp.slice(11, 13));
   return rate[COST_FIELD[bandForHour(rate.schedule, hour)]];
+}
+
+export function findDaysWithoutReadings(readings: MeterReading[], days: string[]): string[] {
+  const measured = new Set(
+    readings
+      .filter(({ value }) => value !== null)
+      .map((reading) => `${reading.meterType} ${reading.timestamp.slice(0, 10)}`),
+  );
+  return days.filter((day) => COSTED_METERS.some((meterType) => !measured.has(`${meterType} ${day}`)));
 }
 
 export function calculateCosts(readings: MeterReading[], rates: RatePeriod[]): Costs {

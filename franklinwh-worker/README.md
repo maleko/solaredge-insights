@@ -16,7 +16,7 @@ Requires [uv](https://docs.astral.sh/uv/) and a running Temporal server.
 | `TEMPORAL_ADDRESS` | Optional, default `localhost:7233` |
 | `TEMPORAL_NAMESPACE` | Optional, default `default` |
 
-Set the variables in `../solaredge-insights-server/.env`, then:
+Set the variables in `../solaredge-insights-server/.env`. Put the password in single quotes, because `uv` expands `$` and cuts the value at ` #` without them: `FRANKLINWH_PASSWORD='pa$$ #word'`. Then:
 
 ```sh
 uv sync

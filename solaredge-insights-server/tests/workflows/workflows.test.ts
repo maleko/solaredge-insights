@@ -11,7 +11,7 @@ import { FRANKLINWH_TASK_QUEUE, SOLAREDGE_TASK_QUEUE } from '#temporal/task_queu
 import { buildFranklinPower, buildFranklinTotals, captureError } from '../helpers.js';
 
 const TWO_MONTHS = { startDate: '2021-01-30', endDate: '2021-02-02' };
-const COSTS = { feedInCost: 1, selfConsumptionCost: 2, totalCostSavings: 3 };
+const COSTS = { feedInCost: 1, selfConsumptionCost: 2, totalCostSavings: 3, daysWithoutReadings: [] };
 
 let env: TestWorkflowEnvironment;
 
@@ -35,7 +35,13 @@ test.group('workflows', (group) => {
   test('adds the costs of each month', async ({ assert }) => {
     const activities = { retrieveReadings: async () => null, calculateCostsFromReadings: async () => COSTS };
     const result = await runWithWorker(activities, async () => (await startRun(env.client, TWO_MONTHS)).result());
-    assert.deepEqual(result, { ...TWO_MONTHS, feedInCost: 2, selfConsumptionCost: 4, totalCostSavings: 6 });
+    assert.deepEqual(result, {
+      ...TWO_MONTHS,
+      feedInCost: 2,
+      selfConsumptionCost: 4,
+      totalCostSavings: 6,
+      daysWithoutReadings: [],
+    });
   });
 
   test('requests one range per month', async ({ assert }) => {
@@ -61,6 +67,21 @@ test.group('workflows', (group) => {
       return getCurrentResults(env.client, handle.workflowId);
     });
     assert.equal(totals.totalCostSavings, 6);
+  });
+
+  test('reports the status of a run that failed part of the way', async ({ assert }) => {
+    const activities = {
+      retrieveReadings: async ({ startDate }: DateRange) => {
+        if (startDate === '2021-02-01') throw ApplicationFailure.nonRetryable('HTTP status 403');
+      },
+      calculateCostsFromReadings: async () => COSTS,
+    };
+    const { status, totalCostSavings } = await runWithWorker(activities, async () => {
+      const handle = await startRun(env.client, TWO_MONTHS);
+      await captureError(() => handle.result());
+      return getCurrentResults(env.client, handle.workflowId);
+    });
+    assert.deepEqual({ status, totalCostSavings }, { status: 'FAILED', totalCostSavings: 3 });
   });
 
   test('fails the run when a request is non-retryable', async ({ assert }) => {

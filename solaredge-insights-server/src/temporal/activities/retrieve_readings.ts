@@ -1,21 +1,26 @@
 import { ApplicationFailure } from '@temporalio/common';
 import db from '@adonisjs/lucid/services/db';
-import { DateTime } from 'luxon';
 import env from '#start/env';
 import Reading from '#models/reading';
+import { COSTED_METERS } from '#lib/costs';
 import { type DateRange, getDateArray } from '#lib/dates';
+import { siteToday } from '#lib/site';
 import { SolarEdgeRequestError, type SolarReading, fetchEnergyDetails, toMeterReadings } from '#lib/solaredge';
 import type { RunInput } from '#temporal/types';
 
 const ROWS_PER_INSERT = 400;
 
 async function findCompleteDays(siteId: string, { startDate, endDate }: DateRange): Promise<Set<string>> {
-  // A day retrieved on that same day is incomplete, because its later hours had not happened yet.
+  // An inverter can upload its readings late, so a day is complete only when it was retrieved two days later with no gaps.
   const rows = await Reading.query()
-    .distinct('day')
+    .select('day')
     .where('siteId', siteId)
     .whereBetween('day', [startDate, endDate])
-    .whereColumn('retrievedOn', '>', 'day');
+    .whereIn('meterType', COSTED_METERS)
+    .groupBy('day')
+    .havingRaw("min(retrieved_on) >= date(day, '+2 days')")
+    .havingRaw('count(value) = count(*)')
+    .havingRaw('count(distinct meter_type) = ?', [COSTED_METERS.length]);
   return new Set(rows.map(({ day }) => day));
 }
 
@@ -35,7 +40,7 @@ async function requestReadings(siteId: string, range: DateRange): Promise<SolarR
 
 export async function retrieveReadings({ startDate, endDate, refresh }: RunInput): Promise<DateRange | null> {
   const siteId = env.get('SITE_ID');
-  const today = DateTime.now().setZone(env.get('SITE_TIMEZONE')).toISODate()!;
+  const today = siteToday();
 
   const completeDays = refresh ? new Set<string>() : await findCompleteDays(siteId, { startDate, endDate });
   const missingDays = getDateArray({ startDate, endDate }).filter((day) => day <= today && !completeDays.has(day));

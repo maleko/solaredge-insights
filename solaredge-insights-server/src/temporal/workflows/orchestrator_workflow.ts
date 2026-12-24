@@ -6,7 +6,14 @@ import { processSolarReadings } from './process_solar_readings_workflow.js';
 export const getCurrentResultsQuery = defineQuery<TotalCosts>('getCurrentResults');
 
 export async function orchestratorWorkflow({ startDate, endDate, refresh }: RunInput): Promise<TotalCosts> {
-  const result: TotalCosts = { startDate, endDate, feedInCost: 0, selfConsumptionCost: 0, totalCostSavings: 0 };
+  const result: TotalCosts = {
+    startDate,
+    endDate,
+    feedInCost: 0,
+    selfConsumptionCost: 0,
+    totalCostSavings: 0,
+    daysWithoutReadings: [],
+  };
   setHandler(getCurrentResultsQuery, () => result);
 
   // SolarEdge accepts at most one month per request at hourly resolution.
@@ -18,6 +25,7 @@ export async function orchestratorWorkflow({ startDate, endDate, refresh }: RunI
     result.feedInCost += costs.feedInCost;
     result.selfConsumptionCost += costs.selfConsumptionCost;
     result.totalCostSavings += costs.totalCostSavings;
+    result.daysWithoutReadings.push(...costs.daysWithoutReadings);
   }
 
   return result;
