@@ -1,3 +1,3 @@
-export { retrieveReadings } from './retrieve_readings.js';
+export { findDaysToRetrieve, retrieveReadings } from './retrieve_readings.js';
 export { calculateCostsFromReadings } from './calculate_costs_from_readings.js';
 export { storeFranklinDay } from './store_franklin_day.js';

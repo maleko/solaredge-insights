@@ -11,7 +11,7 @@ import { FRANKLINWH_TASK_QUEUE, SOLAREDGE_TASK_QUEUE } from '#temporal/task_queu
 import { buildFranklinPower, buildFranklinTotals, captureError } from '../helpers.js';
 
 const TWO_MONTHS = { startDate: '2021-01-30', endDate: '2021-02-02' };
-const COSTS = { feedInCost: 1, selfConsumptionCost: 2, totalCostSavings: 3, daysWithoutReadings: [] };
+const COSTS = { feedInCost: 1, selfConsumptionCost: 2, totalCostSavings: 3, batteryDays: 1, daysWithoutReadings: [] };
 
 let env: TestWorkflowEnvironment;
 
@@ -33,34 +33,33 @@ test.group('workflows', (group) => {
   });
 
   test('adds the costs of each month', async ({ assert }) => {
-    const activities = { retrieveReadings: async () => null, calculateCostsFromReadings: async () => COSTS };
+    const activities = { findDaysToRetrieve: async () => [], calculateCostsFromReadings: async () => COSTS };
     const result = await runWithWorker(activities, async () => (await startRun(env.client, TWO_MONTHS)).result());
     assert.deepEqual(result, {
       ...TWO_MONTHS,
       feedInCost: 2,
       selfConsumptionCost: 4,
       totalCostSavings: 6,
+      batteryDays: 2,
       daysWithoutReadings: [],
     });
   });
 
-  test('requests one range per month', async ({ assert }) => {
-    const ranges: DateRange[] = [];
+  test('retrieves each day that is missing', async ({ assert }) => {
+    const retrieved: string[] = [];
     const activities = {
-      retrieveReadings: async ({ startDate, endDate }: DateRange) => {
-        ranges.push({ startDate, endDate });
+      findDaysToRetrieve: async ({ startDate, endDate }: DateRange) => [startDate, endDate],
+      retrieveReadings: async (day: string) => {
+        retrieved.push(day);
       },
       calculateCostsFromReadings: async () => COSTS,
     };
     await runWithWorker(activities, async () => (await startRun(env.client, TWO_MONTHS)).result());
-    assert.deepEqual(ranges, [
-      { startDate: '2021-01-30', endDate: '2021-01-31' },
-      { startDate: '2021-02-01', endDate: '2021-02-02' },
-    ]);
+    assert.deepEqual(retrieved, ['2021-01-30', '2021-01-31', '2021-02-01', '2021-02-02']);
   });
 
   test('answers the current results query', async ({ assert }) => {
-    const activities = { retrieveReadings: async () => null, calculateCostsFromReadings: async () => COSTS };
+    const activities = { findDaysToRetrieve: async () => [], calculateCostsFromReadings: async () => COSTS };
     const totals = await runWithWorker(activities, async () => {
       const handle = await startRun(env.client, TWO_MONTHS);
       await handle.result();
@@ -71,8 +70,9 @@ test.group('workflows', (group) => {
 
   test('reports the status of a run that failed part of the way', async ({ assert }) => {
     const activities = {
-      retrieveReadings: async ({ startDate }: DateRange) => {
-        if (startDate === '2021-02-01') throw ApplicationFailure.nonRetryable('HTTP status 403');
+      findDaysToRetrieve: async ({ startDate }: DateRange) => [startDate],
+      retrieveReadings: async (day: string) => {
+        if (day === '2021-02-01') throw ApplicationFailure.nonRetryable('HTTP status 403');
       },
       calculateCostsFromReadings: async () => COSTS,
     };
@@ -86,6 +86,7 @@ test.group('workflows', (group) => {
 
   test('fails the run when a request is non-retryable', async ({ assert }) => {
     const activities = {
+      findDaysToRetrieve: async ({ startDate }: DateRange) => [startDate],
       retrieveReadings: async () => {
         throw ApplicationFailure.nonRetryable('HTTP status 403');
       },

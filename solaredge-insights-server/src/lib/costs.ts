@@ -35,6 +35,14 @@ export function findDaysWithoutReadings(readings: MeterReading[], days: string[]
   return days.filter((day) => COSTED_METERS.some((meterType) => !measured.has(`${meterType} ${day}`)));
 }
 
+export function addCosts(a: Costs, b: Costs): Costs {
+  return {
+    feedInCost: a.feedInCost + b.feedInCost,
+    selfConsumptionCost: a.selfConsumptionCost + b.selfConsumptionCost,
+    totalCostSavings: a.totalCostSavings + b.totalCostSavings,
+  };
+}
+
 export function calculateCosts(readings: MeterReading[], rates: RatePeriod[]): Costs {
   let feedInCost = 0;
   let selfConsumptionCost = 0;

@@ -2,13 +2,11 @@
 
 Just a fun analysis of how much you have saved from installing a SolarEdge PV system.
 
-> **SolarEdge retired Monitoring API V1 on 3 November 2026.** This project uses V1, so SolarEdge now answers each request for readings with HTTP 410 and a run that needs new readings fails. Costs can still be calculated from readings that are already stored. Retrieving new readings needs a move to the V2 API, which uses a different sign-in. The FranklinWH readings are not affected.
-
 # What you need
 
 - Node 24 or later
 - The [Temporal CLI](https://github.com/temporalio/cli/#installation)
-- API Key and Site ID from https://monitoring.solaredge.com
+- Your SolarEdge login as the owner of the site, and the site ID from https://monitoring.solaredge.com
 - Electric Rates - Get them from your bill
 - Only for a FranklinWH battery: [uv](https://docs.astral.sh/uv/) and your FranklinWH app login
 
@@ -26,7 +24,8 @@ Set these values in `.env`:
 
 | Variable | Value |
 |---|---|
-| `SITE_ID`, `API_KEY` | Your SolarEdge site and key |
+| `SITE_ID` | Your SolarEdge site |
+| `SOLAREDGE_CLIENT_ID`, `SOLAREDGE_CLIENT_SECRET` | From your SolarEdge application, see [below](#connecting-to-solaredge) |
 | `SITE_TIMEZONE` | The [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) of the site, for example `Australia/Melbourne` |
 | `DB_PATH` | The SQLite file. A relative path starts at the application root |
 | `FRANKLINWH_*` | Only for a FranklinWH battery. Keep the password in single quotes |
@@ -36,6 +35,21 @@ The application checks the variables when it starts and names one that is missin
 ```bash
 node ace migration:run
 ```
+
+## Connecting to SolarEdge
+
+SolarEdge gives the owner of a site access through OAuth. The old API keys stopped working when Monitoring API V1 was retired on 3 November 2026.
+
+1. Sign in at https://developer.solaredge.com with your SolarEdge login and complete the developer profile. The free tier is enough.
+2. Create an application with the Monitoring API, **Site Access**, the scopes `SITE_DATA` and `DEVICE_DATA`, the origin URL `http://localhost:8080` and the redirect URI `http://localhost:8080/oauth/callback`.
+3. Put the client ID and the client secret in `.env`.
+4. Run this command, open the address that it prints in a browser on the same computer, and approve the access:
+
+```bash
+node ace solaredge:connect
+```
+
+The tokens are stored in the SQLite file, encrypted with `APP_KEY`, and renewed when a run needs them. The sign-in expires after 14 days without a run that requests readings. Connect again when a run says so. Run only one `npm start` worker at a time, because each renewal makes the previous token invalid.
 
 ## Importing rates
 
@@ -71,21 +85,21 @@ Temporal runs locally. Use `--db-filename`, otherwise the workflow history is lo
 3. In another shell, start a run:
 
 ```bash
-npm run workflow -- --start 2019-08-19 --end 2019-12-31
+npm run workflow -- --start 2026-10-01 --end 2026-11-30
 ```
 
 The result looks like this:
 
 ```json
-{"startDate":"2019-08-19","endDate":"2019-12-31","feedInCost":170.63,"selfConsumptionCost":481.79,"totalCostSavings":652.42,"daysWithoutReadings":[]}
+{"startDate":"2026-10-01","endDate":"2026-11-30","feedInCost":170.63,"selfConsumptionCost":481.79,"totalCostSavings":652.42,"batteryDays":0,"daysWithoutReadings":[]}
 ```
 
-`daysWithoutReadings` lists the days for which SolarEdge sent no feed-in or no self-consumption readings. The totals do not include their missing readings.
+`daysWithoutReadings` lists the days with no feed-in or no self-consumption readings. The totals do not include their missing readings. `batteryDays` is the number of days that were priced with the [battery readings](#savings-with-a-battery).
 
 Add `--refresh` to request days that are already stored. To see the current totals of a run, use its start date or its workflow ID:
 
 ```bash
-npm run query -- 2019-08-19
+npm run query -- 2026-10-01
 ```
 
 The `status` in the reply is `COMPLETED` when the totals are final. With any other status they cover only the months that are done.
@@ -97,7 +111,7 @@ The Temporal UI at http://localhost:8233 shows each run, and any activity that f
 `npm run serve` (`node ace serve --hmr`) starts the API on http://localhost:3333. The worker must also be running. The API has no authentication, so keep `HOST` on `localhost`.
 
 ```bash
-curl -X POST localhost:3333/runs -H 'Content-Type: application/json' -d '{"startDate":"2019-08-19","endDate":"2019-12-31"}'
+curl -X POST localhost:3333/runs -H 'Content-Type: application/json' -d '{"startDate":"2026-10-01","endDate":"2026-11-30"}'
 ```
 
 This returns the workflow ID. `GET /runs/<workflow ID>` returns the current totals and the `status` of the run.
@@ -118,12 +132,35 @@ node ace franklinwh:pull --start 2026-11-01 --end 2026-11-30
 
 A day that was pulled before it ended is incomplete until you pull it again: its `retrieved_on` in `franklin_days` is not later than its `day`.
 
-The readings are stored only. They don't change the savings yet.
+## Savings with a battery
+
+A day with complete battery readings is priced with the FranklinWH data only. Every other day is priced with the SolarEdge readings only. No energy is counted twice, because the two sources are never mixed in one day.
+
+For each hour of a battery day:
+
+    saving = (home use - grid import) x price of the hour + grid export x feed-in price
+
+So solar energy that charges the battery saves nothing until the battery returns it, at the price of that hour. Energy that charges the battery from the grid is a cost at the price of the hour in which it charges. Energy from a generator or a car is not a saving, so it is subtracted from the home use.
+
+An example with peak 0.30, shoulder 0.20, off-peak 0.10 and feed-in 0.05:
+
+| Time | What happens | Saving |
+|---|---|---|
+| 12:00, shoulder | The panels send 2 kWh to the home, 5 kWh to the battery and 3 kWh to the grid | 2 x 0.20 + 3 x 0.05 = 0.55 |
+| 18:00, peak | The battery sends 5 kWh to the home | 5 x 0.30 = 1.50 |
+| 02:00, off-peak | The home uses 1 kWh from the grid | (1 - 1) x 0.10 = 0 |
+| 03:00, off-peak | The battery charges 4 kWh from the grid | (0 - 4) x 0.10 = -0.40 |
+
+FranklinWH reports the power every 5 minutes as an instant value in kW, and the energy of each day in kWh. The power values give the shape of the day, and the daily energy gives the amount.
 
 # How readings are retrieved
 
-- SolarEdge allows 300 API requests a day, and one month per request at hourly resolution ([Monitoring API V1 document, "Site Energy – Detailed"](https://web.archive.org/web/20240320220740/https://knowledge-center.solaredge.com/sites/kc/files/se_monitoring_api.pdf)). A run makes one request per calendar month, so a full year takes 12.
-- A run makes no request for days that are already stored. A day is requested again until it has been retrieved at least two days later with no missing hours, because an inverter can upload its readings late. Use `--refresh` when readings changed after that.
+- Hourly feed-in is the exported energy of the SolarEdge meters. Self-consumption is the production of the site minus that export. The site needs a SolarEdge meter at the grid connection.
+- **SolarEdge keeps hourly data for one year only.** A run cannot retrieve an older day, and lists it in `daysWithoutReadings` unless it is stored. Run it at least once a year to keep your history.
+- One request covers 24 hours, so each day takes two requests. The free tier has 2,000 a month and 10 a minute. A full year takes about 730 requests and more than an hour, because the run waits when SolarEdge asks for it.
+- A run makes no request for days that are already stored. A day is requested again until it has been retrieved at least two days later with no missing hours, because an inverter can upload its readings late. A gap that is still there after 14 days is accepted. Use `--refresh` when readings changed after that.
+
+The limits are from the SolarEdge documents: [Site Meter Telemetry](https://api-docs.solaredge.com/docs/basic-monitoring-api/gnpjkjq2e43cg-site-meter-telemetry), [Site Energy](https://api-docs.solaredge.com/docs/basic-monitoring-api/jauqhott7zjpo-site-energy), [Tiers and Rate Limits](https://api-docs.solaredge.com/docs/developer-platform/pwh8p4k2wtajh-tiers-and-rate-limits) and [Homeowner Guide](https://api-docs.solaredge.com/docs/developer-platform/df8kx5j4z9vi0-homeowner-and-self-access-guide).
 
 # Development
 
@@ -136,6 +173,4 @@ npm run build
 
 # Things to improve
 
-- Move to SolarEdge Monitoring API V2
-- Include the battery in the cost calculation
 - Add a UI so it's prettier to convince your better half

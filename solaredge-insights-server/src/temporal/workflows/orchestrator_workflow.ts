@@ -12,11 +12,12 @@ export async function orchestratorWorkflow({ startDate, endDate, refresh }: RunI
     feedInCost: 0,
     selfConsumptionCost: 0,
     totalCostSavings: 0,
+    batteryDays: 0,
     daysWithoutReadings: [],
   };
   setHandler(getCurrentResultsQuery, () => result);
 
-  // SolarEdge accepts at most one month per request at hourly resolution.
+  // One child per month keeps the history of each workflow small.
   for (const month of splitByMonth({ startDate, endDate })) {
     const costs = await executeChild(processSolarReadings, {
       args: [{ ...month, refresh }],
@@ -25,6 +26,7 @@ export async function orchestratorWorkflow({ startDate, endDate, refresh }: RunI
     result.feedInCost += costs.feedInCost;
     result.selfConsumptionCost += costs.selfConsumptionCost;
     result.totalCostSavings += costs.totalCostSavings;
+    result.batteryDays += costs.batteryDays;
     result.daysWithoutReadings.push(...costs.daysWithoutReadings);
   }
 

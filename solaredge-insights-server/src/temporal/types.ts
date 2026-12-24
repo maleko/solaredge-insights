@@ -5,7 +5,7 @@ export interface RunInput extends DateRange {
   refresh?: boolean;
 }
 
-export type RangeCosts = Costs & { daysWithoutReadings: string[] };
+export type RangeCosts = Costs & { batteryDays: number; daysWithoutReadings: string[] };
 
 export type TotalCosts = DateRange & RangeCosts;
 

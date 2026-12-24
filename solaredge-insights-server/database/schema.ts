@@ -116,3 +116,14 @@ export class ReadingSchema extends BaseModel {
   @column()
   declare value: number | null
 }
+
+export class SolaredgeConnectionSchema extends BaseModel {
+  static $columns = ['id', 'siteId', 'tokens'] as const
+  $columns = SolaredgeConnectionSchema.$columns
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare siteId: string
+  @column()
+  declare tokens: string
+}

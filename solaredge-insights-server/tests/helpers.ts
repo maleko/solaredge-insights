@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { RatePeriod } from '#lib/rates';
-import type { SolarReading } from '#lib/solaredge';
+import type { DayEnergy } from '#lib/solaredge';
 import type { FranklinDailyTotalsResult, FranklinPowerSamplesResult } from '#temporal/types';
 
 export function buildRate(overrides: Partial<RatePeriod> = {}): RatePeriod {
@@ -22,8 +22,17 @@ export function buildRate(overrides: Partial<RatePeriod> = {}): RatePeriod {
   };
 }
 
-export async function readFixtureDay(): Promise<SolarReading> {
-  return JSON.parse(await readFile(new URL('./fixtures/energy-details-day.json', import.meta.url), 'utf8'));
+async function readFixture(name: string) {
+  return JSON.parse(await readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+}
+
+export async function readFixtureReplies() {
+  return { energy: await readFixture('site-energy-day.json'), meters: await readFixture('meter-telemetry-day.json') };
+}
+
+export async function readFixtureDay(): Promise<DayEnergy> {
+  const { energy, meters } = await readFixtureReplies();
+  return { production: [energy], feedIn: [meters.meters['M-GRID-001'].exportEnergy] };
 }
 
 export async function captureError(run: () => unknown): Promise<Error> {
@@ -44,13 +53,16 @@ export function useTimeZone(timeZone: string): () => void {
   };
 }
 
-export function stubFetch(respond: (url: URL) => Response): { requests: URL[]; restore: () => void } {
+export function stubFetch(respond: (url: URL, init: RequestInit) => Response | Promise<Response>): {
+  requests: URL[];
+  restore: () => void;
+} {
   const original = globalThis.fetch;
   const requests: URL[] = [];
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : input);
     requests.push(url);
-    return respond(url);
+    return respond(url, init);
   };
   return { requests, restore: () => (globalThis.fetch = original) };
 }

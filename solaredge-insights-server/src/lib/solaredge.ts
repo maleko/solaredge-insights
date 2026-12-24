@@ -1,59 +1,124 @@
+import { DateTime } from 'luxon';
 import type { MeterReading } from './costs.js';
-import { type DateRange, nextDay } from './dates.js';
 
-export interface SolarReading {
-  energyDetails: {
-    timeUnit: string;
-    unit: string;
-    meters: Array<{
-      type: string;
-      values: Array<{ date: string; value?: number | null }>;
-    }>;
-  };
+interface EnergySeries {
+  unit: string;
+  values: Array<{ timestamp: string; value: number | null }>;
+}
+
+export interface MeterTelemetry {
+  meters: Record<string, { exportEnergy?: EnergySeries }>;
+}
+
+export interface DayEnergy {
+  production: EnergySeries[];
+  feedIn: EnergySeries[];
 }
 
 export interface SolarEdgeSite {
   baseUrl: string;
   siteId: string;
-  apiKey: string;
+  timeZone: string;
+  getAccessToken: (rejectedToken?: string) => Promise<string>;
 }
 
+const MAX_HOURS_PER_REQUEST = 24;
+
+const WATT_HOURS = new Map([
+  ['WH', 1],
+  ['KWH', 1000],
+  ['MWH', 1_000_000],
+]);
+
 export class SolarEdgeRequestError extends Error {
-  constructor(public status: number) {
-    const reason = status === 410 ? ': SolarEdge retired Monitoring API V1 on 2026-11-03' : '';
-    super(`SolarEdge energyDetails request failed with HTTP status ${status}${reason}`);
+  retryable: boolean;
+  retryAfterSeconds?: number;
+
+  constructor(resource: string, { status, headers }: Response) {
+    // SolarEdge sends retry-after for the limit per minute, but not when the credits of the month are used.
+    const retryAfter = Number(headers.get('retry-after'));
+    const outOfCredits = status === 429 && !retryAfter && Number(headers.get('x-ratelimit-remaining-minute')) > 0;
+    super(
+      `SolarEdge ${resource} request failed with HTTP status ${status}${outOfCredits ? ': the monthly credits are used' : ''}`,
+    );
     this.name = 'SolarEdgeRequestError';
+    this.retryable = status >= 500 || (status === 429 && !outOfCredits);
+    if (status === 429 && retryAfter > 0) this.retryAfterSeconds = retryAfter;
   }
 }
 
-export async function fetchEnergyDetails(
-  site: SolarEdgeSite,
-  { startDate, endDate }: DateRange,
-): Promise<SolarReading> {
-  const url = new URL(`/site/${encodeURIComponent(site.siteId)}/energyDetails`, site.baseUrl);
+async function get<T>(site: SolarEdgeSite, resource: string, from: DateTime, to: DateTime): Promise<T> {
+  const url = new URL(`/v2/sites/${encodeURIComponent(site.siteId)}/${resource}`, site.baseUrl);
   url.search = new URLSearchParams({
-    startTime: `${startDate} 00:00:00`,
-    endTime: `${nextDay(endDate)} 00:00:00`,
-    timeUnit: 'HOUR',
-    api_key: site.apiKey,
+    from: from.toUTC().toISO({ suppressMilliseconds: true })!,
+    to: to.toUTC().toISO({ suppressMilliseconds: true })!,
+    resolution: 'HOUR',
   }).toString();
 
-  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new SolarEdgeRequestError(response.status);
-  return (await response.json()) as SolarReading;
+  const send = (token: string) =>
+    fetch(url, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(30_000),
+    });
+
+  const token = await site.getAccessToken();
+  let response = await send(token);
+  if (response.status === 401) response = await send(await site.getAccessToken(token));
+  if (!response.ok) throw new SolarEdgeRequestError(resource, response);
+  return (await response.json()) as T;
 }
 
-export function toMeterReadings(reading: SolarReading, { startDate, endDate }: DateRange): MeterReading[] {
-  const end = nextDay(endDate);
+export async function fetchDayEnergy(site: SolarEdgeSite, day: string): Promise<DayEnergy> {
+  const start = DateTime.fromISO(day, { zone: site.timeZone });
+  const end = DateTime.min(start.plus({ days: 1 }), DateTime.now().setZone(site.timeZone));
+  const energy: DayEnergy = { production: [], feedIn: [] };
 
-  return reading.energyDetails.meters.flatMap(({ type, values }) => {
-    const byTimestamp = new Map<string, number | null>();
-    for (const { date, value = null } of values) {
-      if (date < startDate || date >= end) continue;
-      const earlier = byTimestamp.get(date) ?? null;
+  // The day on which daylight saving ends has 25 hours, so it needs a second request.
+  for (let from = start; from < end; from = from.plus({ hours: MAX_HOURS_PER_REQUEST })) {
+    const to = DateTime.min(from.plus({ hours: MAX_HOURS_PER_REQUEST }), end);
+    energy.production.push(await get<EnergySeries>(site, 'energy', from, to));
+    const { meters } = await get<MeterTelemetry>(site, 'meters/telemetry', from, to);
+    energy.feedIn.push(...Object.values(meters).flatMap(({ exportEnergy }) => exportEnergy ?? []));
+  }
+  return energy;
+}
+
+function sumByLocalHour(series: EnergySeries[], timeZone: string): Map<string, number> {
+  const hours = new Map<string, number>();
+  for (const { unit, values } of series) {
+    const wattHours = WATT_HOURS.get(unit);
+    if (!wattHours) throw new Error(`SolarEdge sent energy in an unknown unit: ${unit}`);
+    for (const { timestamp, value } of values) {
+      if (value === null) continue;
       // The hour that repeats when daylight saving ends has one local timestamp, so its two values are added.
-      byTimestamp.set(date, earlier === null ? value : earlier + (value ?? 0));
+      const hour = DateTime.fromISO(timestamp, { zone: timeZone }).toFormat('yyyy-MM-dd HH:00:00');
+      hours.set(hour, (hours.get(hour) ?? 0) + value * wattHours);
     }
-    return [...byTimestamp].map(([timestamp, value]) => ({ meterType: type, timestamp, value }));
-  });
+  }
+  return hours;
+}
+
+export function toMeterReadings(energy: DayEnergy, day: string, timeZone: string): MeterReading[] {
+  const production = sumByLocalHour(energy.production, timeZone);
+  const feedIn = sumByLocalHour(energy.feedIn, timeZone);
+  const readings: MeterReading[] = [];
+
+  const start = DateTime.fromISO(day, { zone: timeZone });
+  const hours = new Set<string>();
+  for (let hour = start; hour < start.plus({ days: 1 }); hour = hour.plus({ hours: 1 })) {
+    hours.add(hour.toFormat('yyyy-MM-dd HH:00:00'));
+  }
+
+  for (const timestamp of hours) {
+    const exported = feedIn.get(timestamp) ?? null;
+    // SolarEdge sends no production at night. With an export in the same hour, a missing value is a gap.
+    const produced = production.get(timestamp) ?? (exported === 0 ? 0 : null);
+    const selfConsumed = produced === null || exported === null ? null : Math.max(0, produced - exported);
+    readings.push(
+      { meterType: 'Production', timestamp, value: produced },
+      { meterType: 'FeedIn', timestamp, value: exported },
+      { meterType: 'SelfConsumption', timestamp, value: selfConsumed },
+    );
+  }
+  return readings;
 }

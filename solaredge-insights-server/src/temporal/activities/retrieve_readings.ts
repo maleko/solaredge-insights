@@ -3,69 +3,67 @@ import db from '@adonisjs/lucid/services/db';
 import env from '#start/env';
 import Reading from '#models/reading';
 import { COSTED_METERS } from '#lib/costs';
-import { type DateRange, getDateArray } from '#lib/dates';
-import { siteToday } from '#lib/site';
-import { SolarEdgeRequestError, type SolarReading, fetchEnergyDetails, toMeterReadings } from '#lib/solaredge';
+import { getDateArray } from '#lib/dates';
+import { siteToday, siteYearAgo } from '#lib/site';
+import { type DayEnergy, SolarEdgeRequestError, fetchDayEnergy, toMeterReadings } from '#lib/solaredge';
+import { SolarEdgeConnectionError, getAccessToken } from '#lib/solaredge_auth';
 import type { RunInput } from '#temporal/types';
 
-const ROWS_PER_INSERT = 400;
+export async function findDaysToRetrieve({ startDate, endDate, refresh }: RunInput): Promise<string[]> {
+  const today = siteToday();
+  // SolarEdge rejects an hourly request that starts more than one year ago.
+  const oldest = siteYearAgo();
+  const days = getDateArray({ startDate, endDate }).filter((day) => day > oldest && day <= today);
+  if (refresh) return days;
 
-async function findCompleteDays(siteId: string, { startDate, endDate }: DateRange): Promise<Set<string>> {
-  // An inverter can upload its readings late, so a day is complete only when it was retrieved two days later with no gaps.
+  // An inverter can upload its readings late. A gap that is still there after 14 days is accepted.
   const rows = await Reading.query()
     .select('day')
-    .where('siteId', siteId)
+    .where('siteId', env.get('SITE_ID'))
     .whereBetween('day', [startDate, endDate])
     .whereIn('meterType', COSTED_METERS)
     .groupBy('day')
-    .havingRaw("min(retrieved_on) >= date(day, '+2 days')")
-    .havingRaw('count(value) = count(*)')
-    .havingRaw('count(distinct meter_type) = ?', [COSTED_METERS.length]);
-  return new Set(rows.map(({ day }) => day));
+    .havingRaw("min(retrieved_on) >= date(day, case when count(value) = count(*) then '+2 days' else '+14 days' end)");
+  const complete = new Set(rows.map(({ day }) => day));
+  return days.filter((day) => !complete.has(day));
 }
 
-async function requestReadings(siteId: string, range: DateRange): Promise<SolarReading> {
+async function requestDay(siteId: string, day: string): Promise<DayEnergy> {
   try {
-    return await fetchEnergyDetails(
-      { baseUrl: env.get('BASE_SOLAREDGE_URL'), siteId, apiKey: env.get('API_KEY').release() },
-      range,
+    return await fetchDayEnergy(
+      { baseUrl: env.get('BASE_SOLAREDGE_URL'), siteId, timeZone: env.get('SITE_TIMEZONE'), getAccessToken },
+      day,
     );
   } catch (error) {
-    if (error instanceof SolarEdgeRequestError && error.status < 500 && error.status !== 429) {
-      throw ApplicationFailure.nonRetryable(error.message, error.name);
+    if (error instanceof SolarEdgeConnectionError) throw ApplicationFailure.nonRetryable(error.message, error.name);
+    if (error instanceof SolarEdgeRequestError) {
+      throw ApplicationFailure.create({
+        message: error.message,
+        type: error.name,
+        nonRetryable: !error.retryable,
+        nextRetryDelay: error.retryAfterSeconds ? `${error.retryAfterSeconds} seconds` : undefined,
+      });
     }
     throw error;
   }
 }
 
-export async function retrieveReadings({ startDate, endDate, refresh }: RunInput): Promise<DateRange | null> {
+export async function retrieveReadings(day: string): Promise<void> {
   const siteId = env.get('SITE_ID');
   const today = siteToday();
-
-  const completeDays = refresh ? new Set<string>() : await findCompleteDays(siteId, { startDate, endDate });
-  const missingDays = getDateArray({ startDate, endDate }).filter((day) => day <= today && !completeDays.has(day));
-  if (missingDays.length === 0) return null;
-
-  const range = { startDate: missingDays[0], endDate: missingDays[missingDays.length - 1] };
-  const rows = toMeterReadings(await requestReadings(siteId, range), range).map((reading) => ({
+  const rows = toMeterReadings(await requestDay(siteId, day), day, env.get('SITE_TIMEZONE')).map((reading) => ({
     site_id: siteId,
     meter_type: reading.meterType,
     timestamp: reading.timestamp,
-    day: reading.timestamp.slice(0, 10),
+    day,
     value: reading.value,
     retrieved_on: today,
   }));
 
-  await db.transaction(async (trx) => {
-    for (let start = 0; start < rows.length; start += ROWS_PER_INSERT) {
-      await trx
-        .insertQuery()
-        .table('readings')
-        .multiInsert(rows.slice(start, start + ROWS_PER_INSERT))
-        .onConflict(['site_id', 'meter_type', 'timestamp'])
-        .merge(['value', 'retrieved_on']);
-    }
-  });
-
-  return range;
+  await db
+    .insertQuery()
+    .table('readings')
+    .multiInsert(rows)
+    .onConflict(['site_id', 'meter_type', 'timestamp'])
+    .merge(['value', 'retrieved_on']);
 }
