@@ -1,0 +1,52 @@
+import { test } from '@japa/runner';
+import { calculateCosts, getCost } from '#lib/costs';
+import { toMeterReadings } from '#lib/solaredge';
+import { buildRate, readFixtureDay, useTimeZone } from '../helpers.js';
+
+const FIXTURE_DAY = { startDate: '2021-10-10', endDate: '2021-10-10' };
+
+test.group('costs', () => {
+  test('{time} costs {cost} per kWh')
+    .with([
+      { time: '15:00:00', cost: 0.3 },
+      { time: '14:00:00', cost: 0.2 },
+      { time: '03:00:00', cost: 0.1 },
+    ])
+    .run(({ assert }, { time, cost }) => {
+      assert.equal(getCost(buildRate(), `2021-10-10 ${time}`), cost);
+    });
+
+  test('calculates the feed-in cost of a fixture day', async ({ assert }) => {
+    const readings = toMeterReadings(await readFixtureDay(), FIXTURE_DAY);
+    assert.closeTo(calculateCosts(readings, [buildRate()]).feedInCost, 0.57615, 1e-9);
+  });
+
+  test('calculates the self-consumption cost of a fixture day', async ({ assert }) => {
+    const readings = toMeterReadings(await readFixtureDay(), FIXTURE_DAY);
+    assert.closeTo(calculateCosts(readings, [buildRate()]).selfConsumptionCost, 3.6323, 1e-9);
+  });
+
+  test('uses the site-local hour when the machine is in another time zone', ({ assert, cleanup }) => {
+    cleanup(useTimeZone('America/New_York'));
+    assert.equal(getCost(buildRate(), '2021-10-10 15:00:00'), 0.3);
+  });
+
+  test('uses an hour that does not exist in the time zone of the machine', ({ assert, cleanup }) => {
+    cleanup(useTimeZone('Australia/Melbourne'));
+    const schedule = [
+      { band: 'peak' as const, from: 2, to: 3 },
+      { band: 'offPeak' as const, from: 3, to: 2 },
+    ];
+    assert.equal(getCost(buildRate({ schedule }), '2021-10-03 02:00:00'), 0.3);
+  });
+
+  test('ignores an hour with no value', ({ assert }) => {
+    const readings = [{ meterType: 'FeedIn', timestamp: '2021-10-10 12:00:00', value: null }];
+    assert.equal(calculateCosts(readings, [buildRate()]).totalCostSavings, 0);
+  });
+
+  test('reports a reading with no matching rate', ({ assert }) => {
+    const readings = [{ meterType: 'FeedIn', timestamp: '2022-01-01 12:00:00', value: 1000 }];
+    assert.throws(() => calculateCosts(readings, [buildRate()]), /No electric rate covers 2022-01-01/);
+  });
+});

@@ -1,0 +1,16 @@
+[project]
+name = "franklinwh-worker"
+version = "0.1.0"
+description = "Temporal activity worker that pulls FranklinWH battery history"
+requires-python = ">=3.12"
+dependencies = [
+  "franklinwh @ git+https://github.com/richo/franklinwh-python@77bb1a0e5342b289d4f16261f7f0bef6aac1f086",
+  "httpx==0.28.1",
+  "temporalio==1.38.0",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.uv]
+package = false
