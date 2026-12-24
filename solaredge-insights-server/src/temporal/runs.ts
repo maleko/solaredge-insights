@@ -16,8 +16,11 @@ export function startRun(client: Client, input: RunInput) {
   });
 }
 
-export function getCurrentResults(client: Client, workflowId: string): Promise<TotalCosts> {
-  return client.workflow.getHandle(workflowId).query<TotalCosts>('getCurrentResults');
+export async function getCurrentResults(client: Client, workflowId: string): Promise<TotalCosts & { status: string }> {
+  const handle = client.workflow.getHandle(workflowId);
+  // The status is read first, so COMPLETED always comes with the final totals.
+  const { status } = await handle.describe();
+  return { ...(await handle.query<TotalCosts>('getCurrentResults')), status: status.name };
 }
 
 export function startFranklinRun(client: Client, range: DateRange) {

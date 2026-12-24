@@ -31,7 +31,7 @@ export class ElectricRateSchema extends BaseModel {
 }
 
 export class FranklinDaySchema extends BaseModel {
-  static $columns = ['batteryCharge', 'batteryDischarge', 'day', 'generator', 'gridExport', 'gridImport', 'home', 'id', 'rawPower', 'rawTotals', 'solar', 'v2LExport', 'v2LImport'] as const
+  static $columns = ['batteryCharge', 'batteryDischarge', 'day', 'generator', 'gridExport', 'gridImport', 'home', 'id', 'rawPower', 'rawTotals', 'retrievedOn', 'solar', 'v2LExport', 'v2LImport'] as const
   $columns = FranklinDaySchema.$columns
   @column()
   declare batteryCharge: number | null
@@ -54,6 +54,8 @@ export class FranklinDaySchema extends BaseModel {
   @column()
   declare rawTotals: string
   @column()
+  declare retrievedOn: string | null
+  @column()
   declare solar: number | null
   @column({ columnName: 'v2l_export' })
   declare v2LExport: number | null
@@ -65,35 +67,35 @@ export class FranklinPowerSampleSchema extends BaseModel {
   static $columns = ['batteryCharge', 'batteryDischarge', 'batterySoc', 'day', 'generator', 'grid', 'gridExport', 'gridImport', 'home', 'id', 'kwhTotal', 'runStatus', 'solar', 'timestamp', 'v2L'] as const
   $columns = FranklinPowerSampleSchema.$columns
   @column()
-  declare batteryCharge: number
+  declare batteryCharge: number | null
   @column()
-  declare batteryDischarge: number
+  declare batteryDischarge: number | null
   @column()
-  declare batterySoc: number
+  declare batterySoc: number | null
   @column()
   declare day: string
   @column()
-  declare generator: number
+  declare generator: number | null
   @column()
-  declare grid: number
+  declare grid: number | null
   @column()
-  declare gridExport: number
+  declare gridExport: number | null
   @column()
-  declare gridImport: number
+  declare gridImport: number | null
   @column()
-  declare home: number
+  declare home: number | null
   @column({ isPrimary: true })
   declare id: number
   @column()
-  declare kwhTotal: number
+  declare kwhTotal: number | null
   @column()
-  declare runStatus: number
+  declare runStatus: number | null
   @column()
-  declare solar: number
+  declare solar: number | null
   @column()
   declare timestamp: string
   @column({ columnName: 'v2l' })
-  declare v2L: number
+  declare v2L: number | null
 }
 
 export class ReadingSchema extends BaseModel {

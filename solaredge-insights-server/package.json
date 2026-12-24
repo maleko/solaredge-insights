@@ -11,7 +11,7 @@
   },
   "scripts": {
     "start": "node ace temporal:worker",
-    "start.watch": "node --watch-path=./src ace.js temporal:worker",
+    "start.watch": "node --watch-path=./src --watch-path=./app --watch-path=./commands --watch-path=./config --watch-path=./providers --watch-path=./start ace.js temporal:worker",
     "serve": "node ace serve --hmr",
     "workflow": "node ace run:start",
     "query": "node ace run:query",

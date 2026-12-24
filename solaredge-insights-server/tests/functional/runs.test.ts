@@ -8,6 +8,7 @@ const TOTALS = {
   feedInCost: 1,
   selfConsumptionCost: 2,
   totalCostSavings: 3,
+  daysWithoutReadings: [],
 };
 const RANGE = { startDate: TOTALS.startDate, endDate: TOTALS.endDate };
 
@@ -64,16 +65,18 @@ test.group('runs', (group) => {
     assert.equal(response.status(), 409);
   });
 
-  test('GET /runs/:id returns the current totals', async ({ client, assert }) => {
-    swapClient({ getHandle: () => ({ query: async () => TOTALS }) });
+  test('GET /runs/:id returns the current totals and the status', async ({ client, assert }) => {
+    swapClient({
+      getHandle: () => ({ describe: async () => ({ status: { name: 'RUNNING' } }), query: async () => TOTALS }),
+    });
     const response = await client.get('/runs/workflow-orchestrator-2021-10-01');
-    assert.deepEqual(response.body(), TOTALS);
+    assert.deepEqual(response.body(), { ...TOTALS, status: 'RUNNING' });
   });
 
   test('GET /runs/:id reports a run that does not exist', async ({ client, assert }) => {
     swapClient({
       getHandle: () => ({
-        query: async () => {
+        describe: async () => {
           throw new WorkflowNotFoundError('not found', 'id', undefined);
         },
       }),

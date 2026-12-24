@@ -5,35 +5,37 @@ export interface RunInput extends DateRange {
   refresh?: boolean;
 }
 
-export type TotalCosts = DateRange & Costs;
+export type RangeCosts = Costs & { daysWithoutReadings: string[] };
+
+export type TotalCosts = DateRange & RangeCosts;
 
 export interface FranklinPowerSample {
   ts: string;
-  solar: number;
-  grid: number;
-  battery_discharge: number;
-  battery_charge: number;
-  generator: number;
-  v2l: number;
-  home: number;
-  grid_import: number;
-  grid_export: number;
-  battery_soc: number;
-  kwh_total: number;
-  run_status: number;
+  solar: number | null;
+  grid: number | null;
+  battery_discharge: number | null;
+  battery_charge: number | null;
+  generator: number | null;
+  v2l: number | null;
+  home: number | null;
+  grid_import: number | null;
+  grid_export: number | null;
+  battery_soc: number | null;
+  kwh_total: number | null;
+  run_status: number | null;
 }
 
 export interface FranklinDailyTotals {
   day: string;
-  solar: number;
-  generator: number;
-  grid_import: number;
-  grid_export: number;
-  battery_charge: number;
-  battery_discharge: number;
-  home: number;
-  v2l_export: number;
-  v2l_import: number;
+  solar: number | null;
+  generator: number | null;
+  grid_import: number | null;
+  grid_export: number | null;
+  battery_charge: number | null;
+  battery_discharge: number | null;
+  home: number | null;
+  v2l_export: number | null;
+  v2l_import: number | null;
 }
 
 export interface FranklinPowerSamplesResult {

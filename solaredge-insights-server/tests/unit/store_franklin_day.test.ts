@@ -1,5 +1,6 @@
 import testUtils from '@adonisjs/core/services/test_utils';
 import { test } from '@japa/runner';
+import { siteToday } from '#lib/site';
 import FranklinDay from '#models/franklin_day';
 import FranklinPowerSample from '#models/franklin_power_sample';
 import { storeFranklinDay } from '#temporal/activities/index';
@@ -44,5 +45,36 @@ test.group('storeFranklinDay', (group) => {
   test('stores a day with no samples and no totals', async ({ assert }) => {
     await storeFranklinDay(buildFranklinPower(0), { ...buildFranklinTotals(), totals: null });
     assert.isNull((await FranklinDay.firstOrFail()).solar);
+  });
+
+  test('replaces the samples of a day', async ({ assert }) => {
+    await storeFranklinDay(buildFranklinPower(5), buildFranklinTotals());
+    await storeFranklinDay(buildFranklinPower(2), buildFranklinTotals());
+    assert.lengthOf(await FranklinPowerSample.all(), 2);
+  });
+
+  test('keeps the raw totals with the stored totals when a later reply is empty', async ({ assert }) => {
+    const totals = buildFranklinTotals();
+    await storeFranklinDay(buildFranklinPower(3), totals);
+    await storeFranklinDay(buildFranklinPower(3), { ...totals, totals: null, raw: {} });
+    assert.deepEqual(JSON.parse((await FranklinDay.firstOrFail()).rawTotals), totals.raw);
+  });
+
+  test('keeps the stored day when a later reply is empty', async ({ assert }) => {
+    await storeFranklinDay(buildFranklinPower(3), buildFranklinTotals());
+    await storeFranklinDay(buildFranklinPower(0), { ...buildFranklinTotals(), totals: null, raw: {} });
+    assert.lengthOf(await FranklinPowerSample.all(), 3);
+  });
+
+  test('stores the site-local date of the pull', async ({ assert }) => {
+    await storeFranklinDay(buildFranklinPower(3), buildFranklinTotals());
+    assert.equal((await FranklinDay.firstOrFail()).retrievedOn, siteToday());
+  });
+
+  test('stores a missing sample value as null', async ({ assert }) => {
+    const power = buildFranklinPower(1);
+    power.samples[0].battery_soc = null;
+    await storeFranklinDay(power, buildFranklinTotals());
+    assert.isNull((await FranklinPowerSample.firstOrFail()).batterySoc);
   });
 });

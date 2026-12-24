@@ -164,3 +164,29 @@ def test_non_ascii_password_is_not_printed(monkeypatch):
     with pytest.raises(SystemExit) as caught:
         read_credentials()
     assert "fäke" not in str(caught.value)
+
+
+def test_missing_total_is_null(activities):
+    result = asyncio.run(activities(reply({"kwhSuArray": [20.9], "kwhLoadArray": [None]})).daily_totals(DAY))
+    assert result["totals"]["home"] is None
+
+
+def test_zero_total_stays_zero(activities):
+    result = asyncio.run(activities(reply({"kwhSuArray": [20.9], "kwhGenArray": [0.0]})).daily_totals(DAY))
+    assert result["totals"]["generator"] == 0.0
+
+
+def test_missing_sample_value_is_null(activities):
+    result = asyncio.run(activities(reply({**POWER, "socArray": [None, 99.0]})).power_samples(DAY))
+    assert [s["battery_soc"] for s in result["samples"]] == [None, 99.0]
+
+
+@pytest.mark.parametrize("body", [{"code": 10009, "result": None}, {"code": 200, "result": {"token": None}}, {}])
+def test_login_reply_without_token_is_non_retryable(activities, body):
+    error = failure(activities(login=httpx.Response(200, json=body)).power_samples(DAY))
+    assert error.non_retryable
+
+
+def test_login_reply_that_is_not_json_is_retryable(activities):
+    error = failure(activities(login=httpx.Response(200, text="<html>")).power_samples(DAY))
+    assert not error.non_retryable
