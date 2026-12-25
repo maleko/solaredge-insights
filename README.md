@@ -164,7 +164,7 @@ FranklinWH has only the daily totals for some days, mostly the first months afte
 
 ## Keeping the readings
 
-SolarEdge keeps hourly data for one year, so pull the readings regularly. On macOS, `scripts/daily.sh` starts the services that are not running, pulls the days that are missing from both sources, and writes a copy of the database to `~/Energy-Readings-Backup` (or `BACKUP_DIR`), one file for each month. The copy has no SolarEdge sign-in. Run the script once a day, for example with launchd. It shows a notification when a step fails.
+SolarEdge keeps hourly data for one year, so pull the readings regularly. On macOS, `scripts/daily.sh` starts the services that are not running, pulls the days that are missing from both sources, and writes a copy of the database to `~/Energy-Readings-Backup` (or `BACKUP_DIR`), one file for each month. The copy has no SolarEdge sign-in. Run the script once a day, for example with launchd. It shows a notification when a step fails. When the computer was asleep, launchd runs the script after it wakes, and the script pulls every day that was missed: SolarEdge for up to one year, FranklinWH from the last complete day, and older FranklinWH gaps for 30 days.
 
 `node ace solaredge:pull --start 2026-11-01 --end 2026-11-30` pulls the SolarEdge readings only. It needs no rate.
 

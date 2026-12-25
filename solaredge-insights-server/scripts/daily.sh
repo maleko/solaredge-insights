@@ -34,8 +34,21 @@ pull_solaredge() {
 
 pull_franklinwh() {
   local start
-  # Starts at the last complete day, so a computer that was off for weeks leaves no gap.
-  start="$(ask "$DB" "select min(coalesce(max(day), '$YESTERDAY'), date('$YESTERDAY', '-2 days')) from franklin_days where retrieved_on > day")"
+  # Starts at the last complete day or at an earlier gap. FranklinWH can refuse a day for ever, so a gap is tried for 30 days.
+  start="$(ask "$DB" "
+    with recursive
+      complete(day) as (
+        select day from franklin_days
+        where retrieved_on > day and home is not null and day in (select day from franklin_power_samples)
+      ),
+      recent(day) as (
+        select date('$YESTERDAY', '-29 days') union all select date(day, '+1 day') from recent where day < '$YESTERDAY'
+      )
+    select min(day) from (
+      select max(day) as day from complete
+      union all select min(day) from recent where day not in complete
+      union all select date('$YESTERDAY', '-2 days')
+    )")"
   wait_one_hour node ace franklinwh:pull --start "$start" --end "$YESTERDAY"
 }
 
