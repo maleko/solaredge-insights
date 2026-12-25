@@ -23,4 +23,5 @@ export default await Env.create(new URL('../', import.meta.url), {
     }
     return value;
   },
+  SYSTEM_COST_IN_DOLLARS: Env.schema.number.optional(),
 });

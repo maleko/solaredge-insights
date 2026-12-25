@@ -1,3 +1,4 @@
+import env from '#start/env';
 import testUtils from '@adonisjs/core/services/test_utils';
 import { test } from '@japa/runner';
 import Bill from '#models/bill';
@@ -86,6 +87,17 @@ test.group('insights', (group) => {
     await storeFranklinDay(buildFranklinPower(3, '2021-10-10'), buildFranklinTotals('2021-10-10'));
     const { totals } = (await client.get('/insights').qs({ period: '2021-10-10' })).body();
     assert.closeTo(totals.solarToGrid, 11.373, 1e-9);
+  });
+
+  test('GET /insights estimates the break-even from the system cost', async ({ client, assert, cleanup }) => {
+    env.set('SYSTEM_COST_IN_DOLLARS', 11);
+    cleanup(() => env.set('SYSTEM_COST_IN_DOLLARS', 0));
+    const { breakEven } = (await client.get('/insights')).body();
+    assert.equal(breakEven.date, '2021-10-30');
+  });
+
+  test('GET /insights has no break-even without a system cost', async ({ client, assert }) => {
+    assert.isNull((await client.get('/insights')).body().breakEven);
   });
 
   test('GET /insights rejects the period {$self}')
