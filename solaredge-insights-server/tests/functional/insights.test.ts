@@ -118,6 +118,13 @@ test.group('insights', (group) => {
     assert.include(response.header('content-type'), 'text/html');
   });
 
+  test('GET {$self} makes the browser check for a new version')
+    .with(['/', '/dashboard.js'])
+    .run(async ({ client, assert }, path) => {
+      const response = await client.get(path);
+      assert.equal(response.header('cache-control'), 'no-cache');
+    });
+
   test('GET /dashboard.js returns the script', async ({ client, assert }) => {
     const response = await client.get('/dashboard.js');
     assert.include(response.header('content-type'), 'javascript');
