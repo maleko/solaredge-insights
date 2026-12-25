@@ -5,8 +5,16 @@ import Reading from '#models/reading';
 import { COSTED_METERS } from '#lib/costs';
 import { getDateArray } from '#lib/dates';
 import { siteToday, siteYearAgo } from '#lib/site';
-import { type DayEnergy, SolarEdgeRequestError, fetchDayEnergy, toMeterReadings } from '#lib/solaredge';
+import {
+  type SolarEdgeSite,
+  SolarEdgeRequestError,
+  fetchDayEnergy,
+  fetchMonthTotals,
+  toMeterReadings,
+} from '#lib/solaredge';
 import { SolarEdgeConnectionError, getAccessToken } from '#lib/solaredge_auth';
+import SolaredgeDay from '#models/solaredge_day';
+import type { DateRange } from '#lib/dates';
 import type { RunInput } from '#temporal/types';
 
 export async function findDaysToRetrieve({ startDate, endDate, refresh }: RunInput): Promise<string[]> {
@@ -28,11 +36,19 @@ export async function findDaysToRetrieve({ startDate, endDate, refresh }: RunInp
   return days.filter((day) => !complete.has(day));
 }
 
-async function requestDay(siteId: string, day: string): Promise<DayEnergy> {
+async function request<T>(
+  fetchEnergy: (site: SolarEdgeSite, period: string) => Promise<T>,
+  period: string,
+): Promise<T> {
   try {
-    return await fetchDayEnergy(
-      { baseUrl: env.get('BASE_SOLAREDGE_URL'), siteId, timeZone: env.get('SITE_TIMEZONE'), getAccessToken },
-      day,
+    return await fetchEnergy(
+      {
+        baseUrl: env.get('BASE_SOLAREDGE_URL'),
+        siteId: env.get('SITE_ID'),
+        timeZone: env.get('SITE_TIMEZONE'),
+        getAccessToken,
+      },
+      period,
     );
   } catch (error) {
     if (error instanceof SolarEdgeConnectionError) throw ApplicationFailure.nonRetryable(error.message, error.name);
@@ -51,7 +67,7 @@ async function requestDay(siteId: string, day: string): Promise<DayEnergy> {
 export async function retrieveReadings(day: string): Promise<void> {
   const siteId = env.get('SITE_ID');
   const today = siteToday();
-  const rows = toMeterReadings(await requestDay(siteId, day), day, env.get('SITE_TIMEZONE')).map((reading) => ({
+  const rows = toMeterReadings(await request(fetchDayEnergy, day), day, env.get('SITE_TIMEZONE')).map((reading) => ({
     site_id: siteId,
     meter_type: reading.meterType,
     timestamp: reading.timestamp,
@@ -68,6 +84,40 @@ export async function retrieveReadings(day: string): Promise<void> {
     .merge({
       // SolarEdge deletes old data, so an empty reply must not replace a stored value.
       value: db.raw('coalesce(excluded.value, readings.value)'),
+      retrieved_on: db.raw('excluded.retrieved_on'),
+    });
+}
+
+export async function findMonthsToRetrieve(range: DateRange): Promise<string[]> {
+  const stored = await SolaredgeDay.query()
+    .where('siteId', env.get('SITE_ID'))
+    .whereRaw('retrieved_on > day')
+    .whereBetween('day', [range.startDate, range.endDate]);
+  const complete = new Set(stored.map(({ day }) => day));
+  const missing = getDateArray(range).filter((day) => day <= siteToday() && !complete.has(day));
+  return [...new Set(missing.map((day) => day.slice(0, 7)))];
+}
+
+export async function retrieveMonthTotals(month: string): Promise<void> {
+  const totals = await request(fetchMonthTotals, month);
+  const rows = totals.map(({ day, production, feedIn, purchased }) => ({
+    site_id: env.get('SITE_ID'),
+    day,
+    production,
+    feed_in: feedIn,
+    purchased,
+    retrieved_on: siteToday(),
+  }));
+  const keep = (column: string) => db.raw(`coalesce(excluded.${column}, solaredge_days.${column})`);
+  await db
+    .insertQuery()
+    .table('solaredge_days')
+    .multiInsert(rows)
+    .onConflict(['site_id', 'day'])
+    .merge({
+      production: keep('production'),
+      feed_in: keep('feed_in'),
+      purchased: keep('purchased'),
       retrieved_on: db.raw('excluded.retrieved_on'),
     });
 }
