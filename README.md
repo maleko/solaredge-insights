@@ -73,6 +73,8 @@ node ace rates:import data/rates.json
 - `from` is included and `to` is not: `15` to `22` is 15:00 to 21:59, in site-local time. A range can pass midnight.
 - Every hour must be in exactly one band. An import rejects a gap, an overlap, and rate periods that overlap.
 - For a flat rate, use one entry from `0` to `24`.
+- For hours that apply only to some days, add `"days": "weekdays"` or `"days": "weekends"` to the entry. Weekdays are Monday to Friday, public holidays included. An entry past midnight applies to each hour by the calendar day of that hour.
+- The hours are local clock time. If the times on your bill are standard time all year, use a separate rate for the daylight saving months, with the hours one later.
 
 It doesn't handle rates with usage blocks. A run fails with a message when a day has no matching rate.
 

@@ -1,12 +1,17 @@
+import { DateTime } from 'luxon';
 import { InputError } from './input_error.js';
 
 export const BANDS = ['peak', 'shoulder', 'offPeak'] as const;
 export type Band = (typeof BANDS)[number];
 
+export const DAY_TYPES = ['weekdays', 'weekends'] as const;
+export type DayType = (typeof DAY_TYPES)[number];
+
 export interface BandHours {
   band: Band;
   from: number;
   to: number;
+  days?: DayType;
 }
 
 export type Schedule = BandHours[];
@@ -33,10 +38,16 @@ function covers({ from, to }: BandHours, hour: number): boolean {
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
 }
 
-export function bandForHour(schedule: Schedule, hour: number): Band {
-  const matches = schedule.filter((entry) => covers(entry, hour));
+export function dayTypeOf(day: string): DayType {
+  return DateTime.fromISO(day).weekday > 5 ? 'weekends' : 'weekdays';
+}
+
+export function bandForHour(schedule: Schedule, dayType: DayType, hour: number): Band {
+  const matches = schedule.filter((entry) => (entry.days ?? dayType) === dayType && covers(entry, hour));
   if (matches.length !== 1) {
-    throw new Error(`hour ${hour} is in ${matches.length} bands of the schedule; it must be in exactly one`);
+    throw new Error(
+      `hour ${hour} on ${dayType} is in ${matches.length} bands of the schedule; it must be in exactly one`,
+    );
   }
   return matches[0].band;
 }
@@ -60,7 +71,9 @@ export function assertValidRates(rates: RatePeriod[]): void {
     }
 
     try {
-      for (let hour = 0; hour < 24; hour++) bandForHour(rate.schedule, hour);
+      for (const dayType of DAY_TYPES) {
+        for (let hour = 0; hour < 24; hour++) bandForHour(rate.schedule, dayType, hour);
+      }
     } catch (error) {
       const { message } = error as Error;
       throw new InputError(`${label}: ${message}`, { cause: error });

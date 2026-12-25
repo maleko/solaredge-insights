@@ -1,11 +1,21 @@
 import testUtils from '@adonisjs/core/services/test_utils';
 import { test } from '@japa/runner';
 import { importRates } from '#lib/import_rates';
+import type { Schedule } from '#lib/rates';
 import ElectricRate from '#models/electric_rate';
 import { buildRate, captureError } from '../helpers.js';
 
 test.group('importRates', (group) => {
   group.each.setup(() => testUtils.db().truncate());
+
+  test('stores the days of a schedule entry', async ({ assert }) => {
+    const schedule: Schedule = [
+      { band: 'peak', from: 0, to: 24, days: 'weekdays' },
+      { band: 'offPeak', from: 0, to: 24, days: 'weekends' },
+    ];
+    await importRates(JSON.stringify([buildRate({ schedule })]));
+    assert.deepEqual((await ElectricRate.firstOrFail()).schedule, schedule);
+  });
 
   test('stores the schedule of a rate', async ({ assert }) => {
     await importRates(JSON.stringify([buildRate()]));

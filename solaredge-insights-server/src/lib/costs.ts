@@ -1,4 +1,4 @@
-import { type Band, type RatePeriod, bandForHour, findRate } from './rates.js';
+import { type Band, type RatePeriod, bandForHour, dayTypeOf, findRate } from './rates.js';
 
 export interface MeterReading {
   meterType: string;
@@ -23,7 +23,7 @@ const COST_FIELD = {
 export function getCost(rate: RatePeriod, timestamp: string): number {
   // The timestamp is site-local text, so its hour is correct in any machine time zone.
   const hour = Number(timestamp.slice(11, 13));
-  return rate[COST_FIELD[bandForHour(rate.schedule, hour)]];
+  return rate[COST_FIELD[bandForHour(rate.schedule, dayTypeOf(timestamp.slice(0, 10)), hour)]];
 }
 
 export function findDaysWithoutReadings(readings: MeterReading[], days: string[]): string[] {
