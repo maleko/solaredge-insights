@@ -14,7 +14,7 @@ const realFetch = globalThis.fetch;
 
 async function connect(
   reply: Response,
-  callback: (state: string) => string = (state) => `code=c&site_id=12345&state=${state}`,
+  callback: (externalId: string) => string = (externalId) => `code=c&site_id=12345&external_id=${externalId}`,
 ) {
   const bodies: Array<Record<string, string>> = [];
   const { restore } = stubFetch((_url, { body }) => {
@@ -23,8 +23,8 @@ async function connect(
   });
   try {
     await connectSite((url) => {
-      const state = new URL(url).searchParams.get('state')!;
-      void realFetch(`${REDIRECT_URL}?${callback(state)}`);
+      const externalId = new URL(url).searchParams.get('external_id')!;
+      void realFetch(`${REDIRECT_URL}?${callback(externalId)}`);
     }, REDIRECT_URL);
   } finally {
     restore();
@@ -52,16 +52,18 @@ test.group('SolarEdge sign-in', (group) => {
 
   test('rejects the approval of another site', async ({ assert }) => {
     const error = await captureError(() =>
-      connect(tokenReply('first'), (state) => `code=c&site_id=999&state=${state}`),
+      connect(tokenReply('first'), (externalId) => `code=c&site_id=999&external_id=${externalId}`),
     );
     assert.include(error.message, 'SITE_ID');
   });
 
-  test('ignores a callback with another state', async ({ assert }) => {
+  test('ignores a callback with another external ID', async ({ assert }) => {
     let answered = 0;
-    await connect(tokenReply('first'), (state) => {
-      void realFetch(`${REDIRECT_URL}?code=evil&site_id=12345&state=wrong`).then(({ status }) => (answered = status));
-      return `code=c&site_id=12345&state=${state}`;
+    await connect(tokenReply('first'), (externalId) => {
+      void realFetch(`${REDIRECT_URL}?code=evil&site_id=12345&external_id=wrong`).then(
+        ({ status }) => (answered = status),
+      );
+      return `code=c&site_id=12345&external_id=${externalId}`;
     });
     assert.notEqual(answered, 200);
   });
