@@ -26,6 +26,7 @@ start_services() {
   fi
 }
 
+uses_zappi() { grep -qE "^MYENERGI_API_KEY=[\"']?[^\"' ]" .env; }
 uses_franklinwh() { grep -qE "^FRANKLINWH_EMAIL=[\"']?[^\"' ]" .env; }
 
 pull_solaredge() {
@@ -52,6 +53,10 @@ pull_franklinwh() {
   wait_one_hour node ace franklinwh:pull --start "$start" --end "$YESTERDAY"
 }
 
+pull_zappi() {
+  wait_one_hour node ace zappi:pull --start "$(date -v-364d +%F)" --end "$YESTERDAY"
+}
+
 # One file per month, replaced every day. A copy with fewer readings never replaces an older one.
 back_up() {
   local target new count='select (select count(value) from readings) + (select count(*) from franklin_days) + (select count(*) from franklin_power_samples)'
@@ -71,6 +76,7 @@ start_services
 sleep 10
 pull_solaredge || failed+=(SolarEdge)
 if uses_franklinwh; then pull_franklinwh || failed+=(FranklinWH); fi
+if uses_zappi; then pull_zappi || failed+=(Zappi); fi
 back_up || failed+=(backup)
 
 if [ ${#failed[@]} -gt 0 ]; then
