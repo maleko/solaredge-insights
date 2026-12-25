@@ -6,13 +6,15 @@ import Reading from '#models/reading';
 import { type BreakEven, estimateBreakEven } from './break_even.js';
 import { COSTED_METERS, findDaysWithoutReadings } from './costs.js';
 import { type DateRange, getDateArray } from './dates.js';
-import { loadEnergyDays } from './energy_days.js';
+import type { EstimateTest } from './battery_estimates.js';
+import { loadBatteryEstimates, loadEnergyDays } from './energy_days.js';
 import { type Flows, type HourFlows, batteryFlows, solarEdgeFlows, sumFlows } from './flows.js';
 
 export interface Bucket extends Flows {
   key: string;
   days: number;
   daysWithoutReadings: number;
+  estimatedSaving: number;
 }
 
 export interface BillComparison extends DateRange {
@@ -40,6 +42,7 @@ export interface Insights {
   daysWithoutRate: number;
   bills: BillComparison[];
   breakEven: BreakEven | null;
+  estimates: { days: number; saving: number; test: EstimateTest } | null;
 }
 
 const UNIT_BY_LENGTH: Record<number, DateTimeUnit> = { 4: 'year', 7: 'month', 10: 'day' };
@@ -105,12 +108,16 @@ export async function getInsights(period?: string): Promise<Insights | null> {
     daysWithoutReadings: days.filter((day) => missing.has(day)).length,
   });
 
+  const days = getDateArray(range);
+  const estimates = await loadBatteryEstimates(missing.intersection(new Set(days)));
+  const estimatedDays = [...(estimates?.savings ?? [])].map(([day, saving]) => ({ day, saving }));
+  const estimatedSaving = (group: string[]) => group.reduce((sum, day) => sum + (estimates?.savings.get(day) ?? 0), 0);
+
   const cost = env.get('SYSTEM_COST_IN_DOLLARS');
   const daySavings = [...daily]
     .filter(([day]) => rateOf(day))
     .map(([day, flows]) => ({ day, saving: flows.solarSaving + flows.batterySaving + flows.feedInSaving }));
 
-  const days = getDateArray(range);
   const keyLength = period && period.length >= 7 ? 10 : 7;
   const buckets =
     period?.length === 10
@@ -119,11 +126,17 @@ export async function getInsights(period?: string): Promise<Insights | null> {
           ...flows,
           days: 1,
           daysWithoutReadings: 0,
+          estimatedSaving: 0,
         }))
-      : [...Map.groupBy(days, (day) => day.slice(0, keyLength))].map(([key, group]) => ({ key, ...summarize(group) }));
+      : [...Map.groupBy(days, (day) => day.slice(0, keyLength))].map(([key, group]) => ({
+          key,
+          ...summarize(group),
+          estimatedSaving: estimatedSaving(group),
+        }));
 
   return {
-    breakEven: cost && !period ? estimateBreakEven(cost, daySavings, stored.endDate) : null,
+    breakEven: cost && !period ? estimateBreakEven(cost, [...daySavings, ...estimatedDays], stored.endDate) : null,
+    estimates: estimates && { days: estimatedDays.length, saving: estimatedSaving(days), test: estimates.test },
     period: period ?? null,
     years: [...new Set(years)],
     buckets,

@@ -96,6 +96,27 @@ test.group('insights', (group) => {
     assert.equal(breakEven.date, '2021-10-30');
   });
 
+  test('GET /insights estimates a battery day that has only daily totals', async ({ client, assert }) => {
+    await storeFranklinDay(buildFranklinPower(3, '2021-10-10'), buildFranklinTotals('2021-10-10'));
+    await storeFranklinDay(buildFranklinPower(0, '2021-10-11'), buildFranklinTotals('2021-10-11'));
+    const { estimates, totals } = (await client.get('/insights')).body();
+    const measured = totals.solarSaving + totals.batterySaving + totals.feedInSaving;
+    assert.closeTo(estimates.saving, measured - 2 * 0.2 - 3 * 0.05, 1e-9);
+  });
+
+  test('GET /insights keeps an estimate out of the measured savings', async ({ client, assert }) => {
+    await storeFranklinDay(buildFranklinPower(3, '2021-10-14'), buildFranklinTotals('2021-10-14'));
+    await storeFranklinDay(buildFranklinPower(0, '2021-10-11'), buildFranklinTotals('2021-10-11'));
+    const { totals } = (await client.get('/insights').qs({ period: '2021-10-11' })).body();
+    assert.equal(totals.solarSaving + totals.batterySaving + totals.feedInSaving, 0);
+  });
+
+  test('GET /insights does not estimate a day that has readings', async ({ client, assert }) => {
+    await storeFranklinDay(buildFranklinPower(3, '2021-10-10'), buildFranklinTotals('2021-10-10'));
+    await storeFranklinDay(buildFranklinPower(0, '2021-10-12'), buildFranklinTotals('2021-10-12'));
+    assert.isNull((await client.get('/insights')).body().estimates);
+  });
+
   test('GET /insights has no break-even without a system cost', async ({ client, assert }) => {
     assert.isNull((await client.get('/insights')).body().breakEven);
   });
