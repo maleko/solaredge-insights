@@ -148,3 +148,22 @@ export class SolaredgeConnectionSchema extends BaseModel {
   @column()
   declare tokens: string
 }
+
+export class SolaredgeDaySchema extends BaseModel {
+  static $columns = ['day', 'feedIn', 'id', 'production', 'purchased', 'retrievedOn', 'siteId'] as const
+  $columns = SolaredgeDaySchema.$columns
+  @column()
+  declare day: string
+  @column()
+  declare feedIn: number | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare production: number | null
+  @column()
+  declare purchased: number | null
+  @column()
+  declare retrievedOn: string
+  @column()
+  declare siteId: string
+}

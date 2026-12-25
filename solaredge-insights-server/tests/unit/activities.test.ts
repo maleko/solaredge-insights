@@ -7,9 +7,12 @@ import ElectricRate from '#models/electric_rate';
 import FranklinDay from '#models/franklin_day';
 import Reading from '#models/reading';
 import SolaredgeConnection from '#models/solaredge_connection';
+import SolaredgeDay from '#models/solaredge_day';
 import {
   calculateCostsFromReadings,
   findDaysToRetrieve,
+  findMonthsToRetrieve,
+  retrieveMonthTotals,
   retrieveReadings,
   storeFranklinDay,
 } from '#temporal/activities/index';
@@ -34,6 +37,22 @@ function setNow(time: string) {
 async function stubFixture() {
   const { energy, meters } = await readFixtureReplies();
   return stubFetch(({ pathname }) => Response.json(pathname.endsWith('/telemetry') ? meters : energy));
+}
+
+// The two days are around the end of daylight saving, 2021-04-04.
+function stubMonth(production: number[]) {
+  const days = ['2021-04-03T00:00:00+11:00', '2021-04-04T00:00:00+11:00'];
+  const series = (values: number[]) => ({
+    unit: 'WH',
+    values: values.map((value, index) => ({ timestamp: days[index], value })),
+  });
+  const meter = {
+    exportEnergy: series(production.map(() => 1000)),
+    importEnergy: series(production.map(() => 2000)),
+  };
+  return stubFetch(({ pathname }) =>
+    Response.json(pathname.endsWith('/telemetry') ? { meters: { grid: meter } } : series(production)),
+  );
 }
 
 test.group('SolarEdge activities', (group) => {
@@ -118,6 +137,36 @@ test.group('SolarEdge activities', (group) => {
     const old = await findDaysToRetrieve({ startDate: '2020-11-30', endDate: '2020-12-02' });
     const future = await findDaysToRetrieve({ startDate: '2021-12-01', endDate: '2021-12-02' });
     assert.deepEqual([...old, ...future], ['2020-12-02', '2021-12-01']);
+  });
+
+  test('stores the daily totals of a month', async ({ assert, cleanup }) => {
+    cleanup(stubMonth([4000, 5000]).restore);
+    await retrieveMonthTotals('2021-04');
+    const { production, feedIn, purchased } = await SolaredgeDay.findByOrFail('day', '2021-04-04');
+    assert.deepEqual([production, feedIn, purchased], [5000, 1000, 2000]);
+  });
+
+  test('keeps a stored daily total when SolarEdge no longer sends it', async ({ assert, cleanup }) => {
+    cleanup(stubMonth([4000, 5000]).restore);
+    await retrieveMonthTotals('2021-04');
+    cleanup(stubMonth([]).restore);
+    await retrieveMonthTotals('2021-04');
+    assert.equal((await SolaredgeDay.findByOrFail('day', '2021-04-04')).production, 5000);
+  });
+
+  test('requests only the months with missing daily totals', async ({ assert, cleanup }) => {
+    cleanup(stubMonth([4000, 5000]).restore);
+    await retrieveMonthTotals('2021-04');
+    assert.deepEqual(await findMonthsToRetrieve({ startDate: '2021-04-10', endDate: '2021-06-02' }), [
+      '2021-05',
+      '2021-06',
+    ]);
+  });
+
+  test('requests the month of today again', async ({ assert, cleanup }) => {
+    cleanup(stubMonth([]).restore);
+    await retrieveMonthTotals('2021-12');
+    assert.deepEqual(await findMonthsToRetrieve({ startDate: '2021-12-01', endDate: '2021-12-01' }), ['2021-12']);
   });
 
   test('lists a day for which SolarEdge sent no meters', async ({ assert, cleanup }) => {

@@ -2,7 +2,12 @@ import type { Client } from '@temporalio/client';
 import type { DateRange } from '#lib/dates';
 import { SOLAREDGE_TASK_QUEUE } from '#temporal/task_queues';
 import type { RunInput, TotalCosts } from '#temporal/types';
-import type { franklinReadingsWorkflow, orchestratorWorkflow, solarReadingsWorkflow } from '#temporal/workflows/index';
+import type {
+  franklinReadingsWorkflow,
+  orchestratorWorkflow,
+  solarDailyTotalsWorkflow,
+  solarReadingsWorkflow,
+} from '#temporal/workflows/index';
 
 export function runWorkflowId(startDate: string): string {
   return `workflow-orchestrator-${startDate}`;
@@ -28,6 +33,14 @@ export function startSolarReadingsRun(client: Client, range: DateRange) {
     args: [range],
     taskQueue: SOLAREDGE_TASK_QUEUE,
     workflowId: `workflow-solar-readings-${range.startDate}`,
+  });
+}
+
+export function startSolarDailyTotalsRun(client: Client, range: DateRange) {
+  return client.workflow.start<typeof solarDailyTotalsWorkflow>('solarDailyTotalsWorkflow', {
+    args: [range],
+    taskQueue: SOLAREDGE_TASK_QUEUE,
+    workflowId: `workflow-solar-daily-totals-${range.startDate}`,
   });
 }
 

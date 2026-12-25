@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 import type { MeterReading } from './costs.js';
+import { getDateArray } from './dates.js';
 
 interface EnergySeries {
   unit: string;
@@ -48,12 +49,18 @@ export class SolarEdgeRequestError extends Error {
   }
 }
 
-async function get<T>(site: SolarEdgeSite, resource: string, from: DateTime, to: DateTime): Promise<T> {
+async function get<T>(
+  site: SolarEdgeSite,
+  resource: string,
+  from: DateTime,
+  to: DateTime,
+  resolution = 'HOUR',
+): Promise<T> {
   const url = new URL(`/v2/sites/${encodeURIComponent(site.siteId)}/${resource}`, site.baseUrl);
   url.search = new URLSearchParams({
     from: from.toUTC().toISO({ suppressMilliseconds: true })!,
     to: to.toUTC().toISO({ suppressMilliseconds: true })!,
-    resolution: 'HOUR',
+    resolution,
   }).toString();
 
   const send = (token: string) =>
@@ -69,6 +76,13 @@ async function get<T>(site: SolarEdgeSite, resource: string, from: DateTime, to:
   return (await response.json()) as T;
 }
 
+async function addEnergy(energy: DayEnergy, site: SolarEdgeSite, from: DateTime, to: DateTime, resolution?: string) {
+  energy.production.push(await get<EnergySeries>(site, 'energy', from, to, resolution));
+  const { meters } = await get<MeterTelemetry>(site, 'meters/telemetry', from, to, resolution);
+  energy.feedIn.push(...Object.values(meters).flatMap(({ exportEnergy }) => exportEnergy ?? []));
+  energy.purchased.push(...Object.values(meters).flatMap(({ importEnergy }) => importEnergy ?? []));
+}
+
 export async function fetchDayEnergy(site: SolarEdgeSite, day: string): Promise<DayEnergy> {
   const start = DateTime.fromISO(day, { zone: site.timeZone });
   const end = DateTime.min(start.plus({ days: 1 }), DateTime.now().setZone(site.timeZone));
@@ -77,10 +91,7 @@ export async function fetchDayEnergy(site: SolarEdgeSite, day: string): Promise<
   // The day on which daylight saving ends has 25 hours, so it needs a second request.
   for (let from = start; from < end; from = from.plus({ hours: MAX_HOURS_PER_REQUEST })) {
     const to = DateTime.min(from.plus({ hours: MAX_HOURS_PER_REQUEST }), end);
-    energy.production.push(await get<EnergySeries>(site, 'energy', from, to));
-    const { meters } = await get<MeterTelemetry>(site, 'meters/telemetry', from, to);
-    energy.feedIn.push(...Object.values(meters).flatMap(({ exportEnergy }) => exportEnergy ?? []));
-    energy.purchased.push(...Object.values(meters).flatMap(({ importEnergy }) => importEnergy ?? []));
+    await addEnergy(energy, site, from, to);
   }
   return energy;
 }
@@ -125,4 +136,31 @@ export function toMeterReadings(energy: DayEnergy, day: string, timeZone: string
     );
   }
   return readings;
+}
+
+export interface SolarDayTotals {
+  day: string;
+  production: number | null;
+  feedIn: number | null;
+  purchased: number | null;
+}
+
+// SolarEdge keeps the daily totals for the life of the site, and sends one month for each request.
+export async function fetchMonthTotals(site: SolarEdgeSite, month: string): Promise<SolarDayTotals[]> {
+  const start = DateTime.fromISO(month, { zone: site.timeZone });
+  const end = DateTime.min(start.plus({ months: 1 }), DateTime.now().setZone(site.timeZone));
+  const energy: DayEnergy = { production: [], feedIn: [], purchased: [] };
+  await addEnergy(energy, site, start, end, 'DAY');
+
+  const byDay = (series: EnergySeries[]) =>
+    new Map([...sumByLocalHour(series, site.timeZone)].map(([hour, value]) => [hour.slice(0, 10), value]));
+  const [production, feedIn, purchased] = [energy.production, energy.feedIn, energy.purchased].map(byDay);
+  return getDateArray({ startDate: start.toISODate()!, endDate: end.minus({ milliseconds: 1 }).toISODate()! }).map(
+    (day) => ({
+      day,
+      production: production.get(day) ?? null,
+      feedIn: feedIn.get(day) ?? null,
+      purchased: purchased.get(day) ?? null,
+    }),
+  );
 }
