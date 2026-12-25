@@ -393,32 +393,47 @@ function savedIn({ solarSaving, batterySaving, feedInSaving }) {
   return solarSaving + batterySaving + feedInSaving;
 }
 
-function estimateCard({ days, saving, test }) {
-  const error = test.estimated / test.measured - 1;
-  const total = `${percent(Math.abs(error), 1)} too ${error < 0 ? 'low' : 'high'} in total`;
+const ESTIMATED_DAYS = {
+  solar: 'before the battery',
+  solarFreeHours: 'before the battery, with free hours in the plan',
+  battery: 'with the battery',
+};
+
+const sumOf = (items, field) => items.reduce((sum, item) => sum + item[field], 0);
+
+function accuracy({ days, measured, estimated, errorPerDay }) {
+  if (days === 0) return '';
+  const error = estimated / measured - 1;
+  const total =
+    Math.abs(error) < 0.01
+      ? 'less than 1% wrong in total'
+      : `${percent(Math.abs(error), 1)} too ${error < 0 ? 'low' : 'high'} in total`;
+  return ` On ${days} similar days that have readings, the method was ${total}, and wrong by about ${dollars(errorPerDay)} on a single day.`;
+}
+
+function estimateCard(estimates) {
   return el(
     'section',
     { className: 'card wide' },
     el('h2', { textContent: 'Estimated savings of days without readings' }),
-    el('p', { className: 'hero', textContent: dollars(saving) }),
+    el('p', { className: 'hero', textContent: dollars(sumOf(estimates, 'saving')) }),
     el('p', {
       className: 'muted',
-      textContent: `${days} battery days have daily totals but no readings by the hour. The hours come from the most similar days. The lifetime savings do not include this estimate.`,
+      textContent:
+        'These days have daily totals but no readings by the hour. The hours come from the most similar days. The lifetime savings do not include this estimate.',
     }),
-    ...(test.days > 0
-      ? [
-          el('p', {
-            className: 'muted',
-            textContent: `Accuracy: on ${test.days} measured days with the same rates, this method was ${total}, and wrong by about ${dollars(test.errorPerDay)} on a single day.`,
-          }),
-        ]
-      : []),
+    ...estimates.map(({ name, days, saving, test }) =>
+      el('p', {
+        className: 'muted',
+        textContent: `${days} days ${ESTIMATED_DAYS[name]}: ${dollars(saving)}.${accuracy(test)}`,
+      }),
+    ),
   );
 }
 
 function breakEvenFigure({ cost, saved, savingPerDay, date }, estimates, daysNotCounted) {
   const value = saved >= cost ? 'Reached' : date ? label(date.slice(0, 7)) : 'Unknown';
-  const text = `${percent(saved, cost)} of ${dollars(cost)} saved${estimates ? ' with the estimates' : ''}, now about ${dollars(savingPerDay)} a day.`;
+  const text = `${percent(saved, cost)} of ${dollars(cost)} saved${estimates.length > 0 ? ' with the estimates' : ''}, now about ${dollars(savingPerDay)} a day.`;
   const gap = daysNotCounted > 0 ? ` ${daysNotCounted} days are not counted, so it can be earlier.` : '';
   return figure('Estimated break-even', value, text + gap);
 }
@@ -427,7 +442,7 @@ function renderLifetime({ totals, buckets, breakEven, estimates, daysWithoutRead
   lifetimeFigure.replaceChildren(figure(`Lifetime savings, since ${label(buckets[0].key)}`, dollars(savedIn(totals))));
   if (breakEven)
     lifetimeFigure.append(
-      breakEvenFigure(breakEven, estimates, daysWithoutReadings + daysWithoutRate - (estimates?.days ?? 0)),
+      breakEvenFigure(breakEven, estimates, daysWithoutReadings + daysWithoutRate - sumOf(estimates, 'days')),
     );
 }
 
@@ -498,7 +513,7 @@ function render(insights) {
           { name: 'Estimate', color: 'var(--context)', field: 'estimatedSaving' },
         ],
       }),
-      ...(estimates ? [estimateCard(estimates)] : []),
+      ...(estimates.length > 0 ? [estimateCard(estimates)] : []),
       ...billCards(bills),
     ),
   );

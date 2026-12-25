@@ -117,7 +117,11 @@ Set `SYSTEM_COST_IN_DOLLARS` in `.env` to what you paid for the panels and the b
 
 ### Estimated savings
 
-FranklinWH can refuse the 5-minute readings of old days and still give their daily totals. The dashboard estimates the savings of such a day: it keeps the measured totals and spreads them over the hours like the ten most similar days that have readings. The estimates are on a card of their own and are not part of the measured savings.
+Some days have daily totals but no readings by the hour. FranklinWH can refuse the 5-minute readings of old days, and SolarEdge deletes hourly readings after one year. The dashboard estimates the savings of such a day: it keeps the measured totals and spreads them over the hours like the ten most similar days that have readings, with a preference for the same season.
+
+A day before the battery is compared with the other days before the battery. If its plan has free hours, it is compared with the battery days that have free hours, calculated as if there were no battery, because a home uses energy differently when it is free. Run `node ace solaredge:pull --totals` to get the totals of SolarEdge.
+
+The estimates are on a card of their own, with their measured accuracy, and are not part of the measured savings.
 
 The card also shows the accuracy. The dashboard uses the same method on the measured days that have the same electric rates, without the 15 days before and after each one, and compares the result with the real savings.
 
