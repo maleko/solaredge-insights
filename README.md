@@ -1,6 +1,6 @@
-# SolarEdge Insights
+# Home Energy Insights
 
-Just a fun analysis of how much you have saved from installing a SolarEdge PV system.
+Just a fun analysis of how much you have saved from installing a SolarEdge PV system and a FranklinWH battery.
 
 # What you need
 
