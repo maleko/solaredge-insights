@@ -219,17 +219,18 @@ function card({ heading, text, series = [], wide, draw, data }) {
     { className: wide ? 'card wide' : 'card' },
     el('h2', { textContent: heading }),
     el('p', { className: 'muted', textContent: text }),
-    ...(series.length > 1 ? [legend] : []),
+    ...(series.length > 1 || series[0]?.field === 'estimatedSaving' ? [legend] : []),
     plot,
     ...(data ? [data] : []),
   );
 }
 
 function energyCard(insights, { unit, format, ...options }) {
-  const { buckets, totals, period } = insights;
+  const { buckets, period } = insights;
   const series = options.series
-    .filter(({ field }) => totals[field] !== 0)
+    .filter(({ field }) => buckets.some((bucket) => bucket[field] !== 0))
     .map((entry) => ({ ...entry, value: (bucket) => bucket[entry.field] }));
+  if (series.length === 0) return '';
   const chart = {
     items: buckets,
     series,
@@ -392,20 +393,46 @@ function savedIn({ solarSaving, batterySaving, feedInSaving }) {
   return solarSaving + batterySaving + feedInSaving;
 }
 
-function breakEvenFigure({ cost, saved, savingPerDay, date }, daysNotCounted) {
+function estimateCard({ days, saving, test }) {
+  const error = test.estimated / test.measured - 1;
+  const total = `${percent(Math.abs(error), 1)} too ${error < 0 ? 'low' : 'high'} in total`;
+  return el(
+    'section',
+    { className: 'card wide' },
+    el('h2', { textContent: 'Estimated savings of days without readings' }),
+    el('p', { className: 'hero', textContent: dollars(saving) }),
+    el('p', {
+      className: 'muted',
+      textContent: `${days} battery days have daily totals but no readings by the hour. The hours come from the most similar days. The lifetime savings do not include this estimate.`,
+    }),
+    ...(test.days > 0
+      ? [
+          el('p', {
+            className: 'muted',
+            textContent: `Accuracy: on ${test.days} measured days with the same rates, this method was ${total}, and wrong by about ${dollars(test.errorPerDay)} on a single day.`,
+          }),
+        ]
+      : []),
+  );
+}
+
+function breakEvenFigure({ cost, saved, savingPerDay, date }, estimates, daysNotCounted) {
   const value = saved >= cost ? 'Reached' : date ? label(date.slice(0, 7)) : 'Unknown';
-  const text = `${percent(saved, cost)} of ${dollars(cost)} saved, now about ${dollars(savingPerDay)} a day.`;
+  const text = `${percent(saved, cost)} of ${dollars(cost)} saved${estimates ? ' with the estimates' : ''}, now about ${dollars(savingPerDay)} a day.`;
   const gap = daysNotCounted > 0 ? ` ${daysNotCounted} days are not counted, so it can be earlier.` : '';
   return figure('Estimated break-even', value, text + gap);
 }
 
-function renderLifetime({ totals, buckets, breakEven, daysWithoutReadings, daysWithoutRate }) {
+function renderLifetime({ totals, buckets, breakEven, estimates, daysWithoutReadings, daysWithoutRate }) {
   lifetimeFigure.replaceChildren(figure(`Lifetime savings, since ${label(buckets[0].key)}`, dollars(savedIn(totals))));
-  if (breakEven) lifetimeFigure.append(breakEvenFigure(breakEven, daysWithoutReadings + daysWithoutRate));
+  if (breakEven)
+    lifetimeFigure.append(
+      breakEvenFigure(breakEven, estimates, daysWithoutReadings + daysWithoutRate - (estimates?.days ?? 0)),
+    );
 }
 
 function render(insights) {
-  const { totals, days, daysWithoutReadings, daysWithoutRate, batteryDays, bills } = insights;
+  const { totals, days, daysWithoutReadings, daysWithoutRate, batteryDays, bills, estimates } = insights;
   const home = totals.solarToHome + totals.batteryToHome + totals.gridToHome;
   const own = totals.solarToHome + totals.batteryToHome;
   const solar = totals.solarToHome + totals.solarToBattery + totals.solarToGrid;
@@ -468,8 +495,10 @@ function render(insights) {
           { name: 'Solar used at home', color: 'var(--solar)', field: 'solarSaving' },
           { name: 'Battery', color: 'var(--battery)', field: 'batterySaving' },
           { name: 'Feed-in credit', color: 'var(--mains)', field: 'feedInSaving' },
+          { name: 'Estimate', color: 'var(--context)', field: 'estimatedSaving' },
         ],
       }),
+      ...(estimates ? [estimateCard(estimates)] : []),
       ...billCards(bills),
     ),
   );

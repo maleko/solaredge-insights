@@ -113,7 +113,13 @@ The Temporal UI at http://localhost:8233 shows each run, and any activity that f
 
 `npm run serve` starts the application. Open http://localhost:3333 to see where the electricity of your home came from, where your solar energy went, what you saved, and how that relates to your bills. Select a bar to go from a year to a month, a day and its hours.
 
-Set `SYSTEM_COST_IN_DOLLARS` in `.env` to what you paid for the panels and the battery, after rebates, to see an estimated break-even date. The estimate continues the average saving of the last 365 days. It does not include price changes, wear of the battery or the days without readings.
+Set `SYSTEM_COST_IN_DOLLARS` in `.env` to what you paid for the panels and the battery, after rebates, to see an estimated break-even date. The estimate continues the average saving of the last 365 days. It includes the estimated savings below, but not price changes, wear of the battery or the other days without readings.
+
+### Estimated savings
+
+FranklinWH can refuse the 5-minute readings of old days and still give their daily totals. The dashboard estimates the savings of such a day: it keeps the measured totals and spreads them over the hours like the ten most similar days that have readings. The estimates are on a card of their own and are not part of the measured savings.
+
+The card also shows the accuracy. The dashboard uses the same method on the measured days that have the same electric rates, without the 15 days before and after each one, and compares the result with the real savings.
 
 The dashboard shows the readings that are stored. It names the days that have no readings or no rate, because the totals do not include them. FranklinWH does not say where each kWh went, so on a battery day the home is assumed to take solar energy first, then the battery, then the grid. The total saving does not depend on this.
 
