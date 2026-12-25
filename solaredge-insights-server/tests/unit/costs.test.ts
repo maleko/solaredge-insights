@@ -1,5 +1,6 @@
 import { test } from '@japa/runner';
 import { calculateCosts, getCost } from '#lib/costs';
+import type { Schedule } from '#lib/rates';
 import { toMeterReadings } from '#lib/solaredge';
 import { buildRate, readFixtureDay, useTimeZone } from '../helpers.js';
 
@@ -37,6 +38,22 @@ test.group('costs', () => {
     ];
     assert.equal(getCost(buildRate({ schedule }), '2021-10-03 02:00:00'), 0.3);
   });
+
+  test('{day} at 09:00 costs {cost}')
+    .with([
+      { day: '2021-10-08', cost: 0.3 },
+      { day: '2021-10-09', cost: 0.1 },
+      { day: '2021-10-10', cost: 0.1 },
+      { day: '2021-10-11', cost: 0.3 },
+    ])
+    .run(({ assert }, { day, cost }) => {
+      const schedule: Schedule = [
+        { band: 'peak', from: 7, to: 23, days: 'weekdays' },
+        { band: 'offPeak', from: 23, to: 7, days: 'weekdays' },
+        { band: 'offPeak', from: 0, to: 24, days: 'weekends' },
+      ];
+      assert.equal(getCost(buildRate({ schedule }), `${day} 09:00:00`), cost);
+    });
 
   test('ignores an hour with no value', ({ assert }) => {
     const readings = [{ meterType: 'FeedIn', timestamp: '2021-10-10 12:00:00', value: null }];

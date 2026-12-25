@@ -1,5 +1,5 @@
 import vine from '@vinejs/vine';
-import { BANDS } from '#lib/rates';
+import { BANDS, DAY_TYPES } from '#lib/rates';
 import { isoDate } from '#validators/run';
 
 export const ratesValidator = vine.create({
@@ -19,6 +19,7 @@ export const ratesValidator = vine.create({
               band: vine.enum(BANDS),
               from: vine.number().withoutDecimals().range([0, 23]),
               to: vine.number().withoutDecimals().range([1, 24]),
+              days: vine.enum(DAY_TYPES).optional(),
             }),
           )
           .minLength(1),
