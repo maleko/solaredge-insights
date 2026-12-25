@@ -74,6 +74,7 @@ node ace rates:import data/rates.json
 - Every hour must be in exactly one band. An import rejects a gap, an overlap, and rate periods that overlap.
 - For a flat rate, use one entry from `0` to `24`.
 - For hours that apply only to some days, add `"days": "weekdays"` or `"days": "weekends"` to the entry. Weekdays are Monday to Friday, public holidays included. An entry past midnight applies to each hour by the calendar day of that hour.
+- When a plan has more than three prices, or a feed-in price that changes during the day, add `"costInDollars"` or `"feedInCostInDollars"` to an entry. That price replaces the price of the rate for the hours of the entry.
 - The hours are local clock time. If the times on your bill are standard time all year, use a separate rate for the daylight saving months, with the hours one later.
 
 It doesn't handle rates with usage blocks. A run fails with a message when a day has no matching rate.

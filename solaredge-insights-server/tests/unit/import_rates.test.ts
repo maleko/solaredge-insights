@@ -8,6 +8,12 @@ import { buildRate, captureError } from '../helpers.js';
 test.group('importRates', (group) => {
   group.each.setup(() => testUtils.db().truncate());
 
+  test('stores the prices of a schedule entry', async ({ assert }) => {
+    const schedule: Schedule = [{ band: 'peak', from: 0, to: 24, costInDollars: 0, feedInCostInDollars: 0.03 }];
+    await importRates(JSON.stringify([buildRate({ schedule })]));
+    assert.deepEqual((await ElectricRate.firstOrFail()).schedule, schedule);
+  });
+
   test('stores the days of a schedule entry', async ({ assert }) => {
     const schedule: Schedule = [
       { band: 'peak', from: 0, to: 24, days: 'weekdays' },

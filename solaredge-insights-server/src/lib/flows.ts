@@ -1,5 +1,5 @@
 import { type BatteryDay, type BatterySample, spread } from './battery_costs.js';
-import { type MeterReading, getCost } from './costs.js';
+import { type MeterReading, getCost, getFeedInCost } from './costs.js';
 import type { RatePeriod } from './rates.js';
 
 export interface EnergyFlows {
@@ -52,7 +52,7 @@ function price(energy: EnergyFlows, notFromGrid: number, timestamp: string, rate
     solarSaving: energy.solarToHome * cost,
     // Negative while the battery charges from the grid.
     batterySaving: (notFromGrid - energy.solarToHome) * cost,
-    feedInSaving: energy.solarToGrid * rate.feedInCostInDollars,
+    feedInSaving: energy.solarToGrid * getFeedInCost(rate, timestamp),
     gridCost: energy.gridImport * cost,
   };
 }

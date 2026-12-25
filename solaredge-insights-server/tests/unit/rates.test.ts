@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import app from '@adonisjs/core/services/app';
 import { test } from '@japa/runner';
-import { assertValidRates, bandForHour, findRate } from '#lib/rates';
+import { assertValidRates, bandHoursAt, findRate } from '#lib/rates';
 import { buildRate } from '../helpers.js';
 
 const { schedule } = buildRate();
@@ -19,7 +19,7 @@ test.group('rates', () => {
       { hour: 23, band: 'offPeak' },
     ])
     .run(({ assert }, { hour, band }) => {
-      assert.equal(bandForHour(schedule, 'weekdays', hour), band);
+      assert.equal(bandHoursAt(schedule, 'weekdays', hour).band, band);
     });
 
   test('finds a rate on the last day of its period', ({ assert }) => {

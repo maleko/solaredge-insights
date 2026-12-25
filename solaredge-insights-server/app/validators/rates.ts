@@ -20,6 +20,8 @@ export const ratesValidator = vine.create({
               from: vine.number().withoutDecimals().range([0, 23]),
               to: vine.number().withoutDecimals().range([1, 24]),
               days: vine.enum(DAY_TYPES).optional(),
+              costInDollars: vine.number().min(0).optional(),
+              feedInCostInDollars: vine.number().min(0).optional(),
             }),
           )
           .minLength(1),

@@ -1,4 +1,4 @@
-import { type Costs, getCost } from './costs.js';
+import { type Costs, getCost, getFeedInCost } from './costs.js';
 import { type RatePeriod, findRate } from './rates.js';
 
 export interface BatteryDay {
@@ -43,13 +43,20 @@ export function calculateBatteryCosts(totals: BatteryDay, samples: BatterySample
     totals.gridImport,
     samples.map((sample) => sample.gridImport),
   );
+  const gridExport = spread(
+    totals.gridExport,
+    samples.map((sample) => sample.gridExport),
+  );
   // Energy from a generator or a car did not come from the panels, so it is not a saving.
   const other = spread(
     (totals.generator ?? 0) + (totals.v2LExport ?? 0) + (totals.v2LImport ?? 0),
     samples.map((sample) => (sample.generator ?? 0) + (sample.v2L ?? 0)),
   );
 
-  const feedInCost = (totals.gridExport ?? 0) * rate.feedInCostInDollars;
+  const feedInCost = samples.reduce(
+    (sum, { timestamp }, index) => sum + gridExport[index] * getFeedInCost(rate, timestamp),
+    0,
+  );
   const selfConsumptionCost = samples.reduce(
     (sum, { timestamp }, index) => sum + (home[index] - gridImport[index] - other[index]) * getCost(rate, timestamp),
     0,

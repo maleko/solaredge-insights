@@ -1,5 +1,5 @@
 import { test } from '@japa/runner';
-import { calculateCosts, getCost } from '#lib/costs';
+import { calculateCosts, getCost, getFeedInCost } from '#lib/costs';
 import type { Schedule } from '#lib/rates';
 import { toMeterReadings } from '#lib/solaredge';
 import { buildRate, readFixtureDay, useTimeZone } from '../helpers.js';
@@ -38,6 +38,27 @@ test.group('costs', () => {
     ];
     assert.equal(getCost(buildRate({ schedule }), '2021-10-03 02:00:00'), 0.3);
   });
+
+  test('uses the price of a schedule entry, even when it is zero', ({ assert }) => {
+    const schedule: Schedule = [
+      { band: 'offPeak', from: 11, to: 14, costInDollars: 0 },
+      { band: 'offPeak', from: 14, to: 11 },
+    ];
+    assert.equal(getCost(buildRate({ schedule }), '2021-10-10 12:00:00'), 0);
+  });
+
+  test('exports at {time} earn {price}')
+    .with([
+      { time: '15:00:00', price: 0.05 },
+      { time: '16:00:00', price: 0.03 },
+    ])
+    .run(({ assert }, { time, price }) => {
+      const schedule: Schedule = [
+        { band: 'peak', from: 16, to: 23, feedInCostInDollars: 0.03 },
+        { band: 'offPeak', from: 23, to: 16 },
+      ];
+      assert.equal(getFeedInCost(buildRate({ schedule }), `2021-10-10 ${time}`), price);
+    });
 
   test('{day} at 09:00 costs {cost}')
     .with([
