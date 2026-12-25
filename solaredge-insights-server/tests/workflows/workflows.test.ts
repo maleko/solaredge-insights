@@ -6,7 +6,7 @@ import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import type { DateRange } from '#lib/dates';
 import { getRunResult } from '#temporal/run_result';
-import { getCurrentResults, startFranklinRun, startRun } from '#temporal/runs';
+import { getCurrentResults, startFranklinRun, startRun, startSolarReadingsRun } from '#temporal/runs';
 import { FRANKLINWH_TASK_QUEUE, SOLAREDGE_TASK_QUEUE } from '#temporal/task_queues';
 import type { FranklinActivities } from '#temporal/types';
 import { buildFranklinPower, buildFranklinTotals, captureError } from '../helpers.js';
@@ -78,6 +78,17 @@ test.group('workflows', (group) => {
     };
     await runWithWorker(activities, async () => (await startRun(env.client, TWO_MONTHS)).result());
     assert.deepEqual(retrieved, ['2021-01-30', '2021-01-31', '2021-02-01', '2021-02-02']);
+  });
+
+  test('pulls the missing days without a rate', async ({ assert }) => {
+    const activities = {
+      findDaysToRetrieve: async ({ startDate, endDate }: DateRange) => [startDate, endDate],
+      retrieveReadings: async () => {},
+    };
+    const result = await runWithWorker(activities, async () =>
+      (await startSolarReadingsRun(env.client, TWO_MONTHS)).result(),
+    );
+    assert.deepEqual(result, { ...TWO_MONTHS, days: 2 });
   });
 
   test('answers the current results query', async ({ assert }) => {

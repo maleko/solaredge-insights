@@ -68,6 +68,22 @@ test.group('SolarEdge activities', (group) => {
     assert.lengthOf(await Reading.query().where('value', -1), 0);
   });
 
+  test('keeps a stored value when a later reply has none', async ({ assert, cleanup }) => {
+    cleanup((await stubFixture()).restore);
+    await retrieveReadings(DAY);
+    const stored = (await Reading.all()).map(({ value }) => value);
+    cleanup(
+      stubFetch(({ pathname }) =>
+        Response.json(pathname.endsWith('/telemetry') ? { meters: {} } : { unit: 'WH', values: [] }),
+      ).restore,
+    );
+    await retrieveReadings(DAY);
+    assert.deepEqual(
+      (await Reading.all()).map(({ value }) => value),
+      stored,
+    );
+  });
+
   test('finds only the days that are missing', async ({ assert, cleanup }) => {
     cleanup((await stubFixture()).restore);
     await retrieveReadings(DAY);

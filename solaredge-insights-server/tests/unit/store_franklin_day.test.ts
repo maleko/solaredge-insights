@@ -48,9 +48,15 @@ test.group('storeFranklinDay', (group) => {
   });
 
   test('replaces the samples of a day', async ({ assert }) => {
+    await storeFranklinDay(buildFranklinPower(2), buildFranklinTotals());
+    await storeFranklinDay(buildFranklinPower(5), buildFranklinTotals());
+    assert.lengthOf(await FranklinPowerSample.all(), 5);
+  });
+
+  test('keeps the stored samples when a later reply has fewer', async ({ assert }) => {
     await storeFranklinDay(buildFranklinPower(5), buildFranklinTotals());
     await storeFranklinDay(buildFranklinPower(2), buildFranklinTotals());
-    assert.lengthOf(await FranklinPowerSample.all(), 2);
+    assert.lengthOf(await FranklinPowerSample.all(), 5);
   });
 
   test('keeps the raw totals with the stored totals when a later reply is empty', async ({ assert }) => {

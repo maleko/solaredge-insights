@@ -2,7 +2,7 @@ import type { Client } from '@temporalio/client';
 import type { DateRange } from '#lib/dates';
 import { SOLAREDGE_TASK_QUEUE } from '#temporal/task_queues';
 import type { RunInput, TotalCosts } from '#temporal/types';
-import type { franklinReadingsWorkflow, orchestratorWorkflow } from '#temporal/workflows/index';
+import type { franklinReadingsWorkflow, orchestratorWorkflow, solarReadingsWorkflow } from '#temporal/workflows/index';
 
 export function runWorkflowId(startDate: string): string {
   return `workflow-orchestrator-${startDate}`;
@@ -21,6 +21,14 @@ export async function getCurrentResults(client: Client, workflowId: string): Pro
   // The status is read first, so COMPLETED always comes with the final totals.
   const { status } = await handle.describe();
   return { ...(await handle.query<TotalCosts>('getCurrentResults')), status: status.name };
+}
+
+export function startSolarReadingsRun(client: Client, range: DateRange) {
+  return client.workflow.start<typeof solarReadingsWorkflow>('solarReadingsWorkflow', {
+    args: [range],
+    taskQueue: SOLAREDGE_TASK_QUEUE,
+    workflowId: `workflow-solar-readings-${range.startDate}`,
+  });
 }
 
 export function startFranklinRun(client: Client, range: DateRange) {

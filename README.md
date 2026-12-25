@@ -154,6 +154,14 @@ A day that was pulled before it ended is incomplete until you pull it again: its
 
 FranklinWH has only the daily totals for some days, mostly the first months after an installation. The run stores the totals, continues, and lists these days in `daysWithoutSamples`. They are not priced with the FranklinWH data, because the price of energy depends on the hour.
 
+## Keeping the readings
+
+SolarEdge keeps hourly data for one year, so pull the readings regularly. On macOS, `scripts/daily.sh` starts the services that are not running, pulls the days that are missing from both sources, and writes a copy of the database to `~/Energy-Readings-Backup` (or `BACKUP_DIR`), one file for each month. The copy has no SolarEdge sign-in. Run the script once a day, for example with launchd. It shows a notification when a step fails.
+
+`node ace solaredge:pull --start 2026-11-01 --end 2026-11-30` pulls the SolarEdge readings only. It needs no rate.
+
+A later reply never replaces a stored SolarEdge value with an empty one, or the FranklinWH samples of a day with fewer samples.
+
 ## Savings with a battery
 
 A day with complete battery readings is priced with the FranklinWH data only. Every other day is priced with the SolarEdge readings only. No energy is counted twice, because the two sources are never mixed in one day.
