@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db';
 import { siteToday } from '#lib/site';
+import FranklinPowerSample from '#models/franklin_power_sample';
 import type { FranklinDailyTotalsResult, FranklinPowerSamplesResult } from '#temporal/types';
 
 export async function storeFranklinDay(
@@ -8,15 +9,17 @@ export async function storeFranklinDay(
 ): Promise<void> {
   const energy = Object.fromEntries(Object.entries(totals ?? {}).filter(([field]) => field !== 'day'));
 
-  // An empty reply keeps the stored values, and their date, from an earlier pull.
+  const stored = await FranklinPowerSample.query().where('day', date);
+  const hasSamples = samples.length > 0 && samples.length >= stored.length;
+  // An empty or shorter reply keeps the stored values, and their date, from an earlier pull.
   const updated = [
-    ...(samples.length > 0 ? ['raw_power'] : []),
+    ...(hasSamples ? ['raw_power'] : []),
     ...(totals ? ['raw_totals', ...Object.keys(energy)] : []),
-    ...(samples.length > 0 && totals ? ['retrieved_on'] : []),
+    ...(hasSamples && totals ? ['retrieved_on'] : []),
   ];
 
   await db.transaction(async (trx) => {
-    if (samples.length > 0) {
+    if (hasSamples) {
       await trx.query().from('franklin_power_samples').where('day', date).delete();
       // When daylight saving ends, the repeated hour keeps only its second set of samples. The raw reply has both.
       await trx

@@ -65,5 +65,9 @@ export async function retrieveReadings(day: string): Promise<void> {
     .table('readings')
     .multiInsert(rows)
     .onConflict(['site_id', 'meter_type', 'timestamp'])
-    .merge(['value', 'retrieved_on']);
+    .merge({
+      // SolarEdge deletes old data, so an empty reply must not replace a stored value.
+      value: db.raw('coalesce(excluded.value, readings.value)'),
+      retrieved_on: db.raw('excluded.retrieved_on'),
+    });
 }
