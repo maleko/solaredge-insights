@@ -76,20 +76,21 @@ export function getAccessToken(rejectedToken?: string): Promise<string> {
 }
 
 export async function connectSite(showUrl: (url: string) => void, redirectUrl = REDIRECT_URL): Promise<void> {
-  const state = randomUUID();
+  const externalId = randomUUID();
   const { hostname, port, pathname } = new URL(redirectUrl);
   const query = new URLSearchParams({
     client_id: env.get('SOLAREDGE_CLIENT_ID'),
     scope: 'SITE_DATA DEVICE_DATA',
     redirect_uri: redirectUrl,
-    state,
+    // SolarEdge does not send `state` back, but it does send `external_id`.
+    external_id: externalId,
   });
 
   const callback = Promise.withResolvers<URLSearchParams>();
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', redirectUrl);
-    // The state proves that the reply belongs to this sign-in. Any other request is ignored.
-    const valid = url.pathname === pathname && url.searchParams.get('state') === state;
+    // The external ID proves that the reply belongs to this sign-in. Any other request is ignored.
+    const valid = url.pathname === pathname && url.searchParams.get('external_id') === externalId;
     response.writeHead(valid ? 200 : 404, { 'Content-Type': 'text/plain', Connection: 'close' });
     response.end(valid ? 'You can close this page and go back to the terminal.' : 'Not found');
     if (valid) callback.resolve(url.searchParams);
