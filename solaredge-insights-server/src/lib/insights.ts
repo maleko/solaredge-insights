@@ -12,6 +12,7 @@ import { type DateRange, getDateArray } from './dates.js';
 import { type EstimateGroup, loadEnergyDays, loadEstimates } from './energy_days.js';
 import type { EstimateTest } from './estimates.js';
 import { type Flows, type HourFlows, batteryFlows, solarEdgeFlows, sumFlows } from './flows.js';
+import { type PetrolComparison, loadPetrol } from './petrol.js';
 import type { RatePeriod } from './rates.js';
 
 export interface Bucket extends Flows {
@@ -47,7 +48,7 @@ export interface Insights {
   bills: BillComparison[];
   breakEven: BreakEven | null;
   estimates: Array<{ name: EstimateGroup['name']; days: number; saving: number; test: EstimateTest }>;
-  car: (CarCharging & { daysWithoutReadings: number }) | null;
+  car: (CarCharging & { daysWithoutReadings: number; petrol: Omit<PetrolComparison, 'prices'> | null }) | null;
 }
 
 const UNIT_BY_LENGTH: Record<number, DateTimeUnit> = { 4: 'year', 7: 'month', 10: 'day' };
@@ -81,8 +82,10 @@ async function loadCar(days: string[], rateOf: (day: string) => RatePeriod | und
     .select('timestamp', 'charge_green', 'charge_boost', 'grid_import')
     .whereBetween('day', [chargerDays[0], chargerDays.at(-1)!])
     .whereRaw('charge_green + charge_boost > 0');
+  const petrol = await loadPetrol();
   return {
-    ...sumCarCharging(hours, rateOf),
+    ...sumCarCharging(hours, rateOf, petrol),
+    petrol: petrol && { electricCar: petrol.electricCar, petrolCar: petrol.petrolCar },
     daysWithoutReadings: chargerDays.filter((day) => !measured.has(day)).length,
   };
 }

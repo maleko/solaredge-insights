@@ -26,4 +26,5 @@ export default await Env.create(new URL('../', import.meta.url), {
   MYENERGI_HUB_SERIAL: Env.schema.string.optional(),
   MYENERGI_API_KEY: Env.schema.secret.optional(),
   SYSTEM_COST_IN_DOLLARS: Env.schema.number.optional(),
+  PETROL_FILE: Env.schema.string.optional(),
 });
