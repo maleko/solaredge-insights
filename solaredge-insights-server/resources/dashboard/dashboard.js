@@ -434,8 +434,12 @@ function estimateCard(estimates) {
 function carCard({ own, freeGrid, paidGrid, cost, costAtReference, daysWithoutReadings }) {
   const charged = own + freeGrid + paidGrid;
   const lines = [
-    `The car took ${kWh(charged)}: ${percent(freeGrid, charged)} from the grid in the free hours, ${percent(own, charged)} from your panels and battery, ${percent(paidGrid, charged)} from the grid at a price.`,
-    `This cost about ${dollars(cost)}, with the feed-in credit that you did not get. At the 18:00 price it would cost ${dollars(costAtReference)}.`,
+    ...(charged > 0
+      ? [
+          `The car took ${kWh(charged)}: ${percent(freeGrid, charged)} from the grid in the free hours, ${percent(own, charged)} from your panels and battery, ${percent(paidGrid, charged)} from the grid at a price.`,
+          `This cost about ${dollars(cost)}, with the feed-in credit that you did not get. At the 18:00 price it would cost ${dollars(costAtReference)}.`,
+        ]
+      : ['The charger measured no charging.']),
     'This compares the time of charging, so it overlaps with the solar and battery savings. Do not add it to them.',
     daysWithoutReadings > 0 && `${daysWithoutReadings} days have no charger readings and are not counted.`,
   ].filter(Boolean);
