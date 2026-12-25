@@ -191,6 +191,14 @@ test.group('insights', (group) => {
     assert.isNull((await client.get('/insights').qs({ period: '2021-10-10' })).body().car);
   });
 
+  test('GET /insights compares the car charging with petrol', async ({ client, assert, cleanup }) => {
+    env.set('PETROL_FILE', 'data/petrol.example.json');
+    cleanup(() => env.set('PETROL_FILE', ''));
+    await storeCarDay('2021-10-10');
+    const { car } = (await client.get('/insights')).body();
+    assert.closeTo(car.petrolCost, 25 * 0.08 * 1.5, 1e-9);
+  });
+
   test('GET /insights has no break-even without a system cost', async ({ client, assert }) => {
     assert.isNull((await client.get('/insights')).body().breakEven);
   });

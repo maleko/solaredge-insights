@@ -431,23 +431,34 @@ function estimateCard(estimates) {
   );
 }
 
-function carCard({ own, freeGrid, paidGrid, cost, costAtReference, daysWithoutReadings }) {
+function carCard({ own, freeGrid, paidGrid, cost, costAtReference, petrolCost, petrol, daysWithoutReadings }) {
   const charged = own + freeGrid + paidGrid;
+  const distance = petrol && `${Math.round((100 * charged) / petrol.electricCar.kWhPer100Km).toLocaleString()} km`;
+  const figures = [
+    petrol &&
+      figure(
+        'Saved compared with petrol',
+        dollars(petrolCost - cost),
+        `${distance} in the ${petrol.electricCar.name} at ${petrol.electricCar.kWhPer100Km} kWh/100 km. A ${petrol.petrolCar.name} at ${petrol.petrolCar.litresPer100Km} L/100 km would use petrol for ${dollars(petrolCost)}.`,
+      ),
+    figure(
+      'Saved by charging at a cheap time',
+      dollars(costAtReference - cost),
+      `At the 18:00 price the charging would cost ${dollars(costAtReference)}.`,
+    ),
+  ].filter(Boolean);
   const lines = [
-    ...(charged > 0
-      ? [
-          `The car took ${kWh(charged)}: ${percent(freeGrid, charged)} from the grid in the free hours, ${percent(own, charged)} from your panels and battery, ${percent(paidGrid, charged)} from the grid at a price.`,
-          `This cost about ${dollars(cost)}, with the feed-in credit that you did not get. At the 18:00 price it would cost ${dollars(costAtReference)}.`,
-        ]
-      : ['The charger measured no charging.']),
-    'This compares the time of charging, so it overlaps with the solar and battery savings. Do not add it to them.',
+    charged > 0
+      ? `The car took ${kWh(charged)}: ${percent(freeGrid, charged)} from the grid in the free hours, ${percent(own, charged)} from your panels and battery, ${percent(paidGrid, charged)} from the grid at a price. This cost about ${dollars(cost)}, with the feed-in credit that you did not get.`
+      : 'The charger measured no charging.',
+    'Only charging at home counts. These savings overlap with each other and with the solar and battery savings, so do not add them.',
     daysWithoutReadings > 0 && `${daysWithoutReadings} days have no charger readings and are not counted.`,
   ].filter(Boolean);
   return el(
     'section',
     { className: 'card wide' },
-    el('h2', { textContent: 'Saved by charging the car at a cheap time' }),
-    el('p', { className: 'hero', textContent: dollars(costAtReference - cost) }),
+    el('h2', { textContent: 'Charging the car' }),
+    el('div', { className: 'headline' }, ...figures),
     ...lines.map((textContent) => el('p', { className: 'muted', textContent })),
   );
 }

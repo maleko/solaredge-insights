@@ -1,0 +1,8 @@
+{
+  "electricCar": { "name": "Example EV", "kWhPer100Km": 20 },
+  "petrolCar": { "name": "Example petrol SUV", "litresPer100Km": 8 },
+  "prices": [
+    { "month": "2021-01", "dollarsPerLitre": 1.5 },
+    { "month": "2021-11", "dollarsPerLitre": 2 }
+  ]
+}
