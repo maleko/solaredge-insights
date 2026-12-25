@@ -86,6 +86,8 @@ export async function findZappi(account: MyenergiAccount): Promise<Zappi> {
   return { host, serial: String(serial) };
 }
 
+const utcTime = ({ yr, mon, dom, hr = 0, min = 0 }: ZappiMinute) => DateTime.utc(yr, mon, dom, hr, min);
+
 export async function fetchZappiDay(
   account: MyenergiAccount,
   { host, serial }: Zappi,
@@ -93,17 +95,18 @@ export async function fetchZappiDay(
   timeZone: string,
 ): Promise<ZappiMinute[]> {
   const start = DateTime.fromISO(day, { zone: timeZone });
-  const minutes = start.plus({ days: 1 }).diff(start, 'minutes').minutes;
+  const end = start.plus({ days: 1 });
+  const minutes = end.diff(start, 'minutes').minutes;
   const from = start.toUTC().toFormat('yyyy-M-d-H-m');
   const response = await get(host, `/cgi-jday-Z${serial}-${from}-${minutes}`, account);
   const rows = ((await response.json()) as Record<string, ZappiMinute[]>)[`U${serial}`];
   if (!Array.isArray(rows)) throw new Error('myenergi sent a reply without the history of the Zappi');
-  return rows;
+  // The reply also contains the first minute after the requested period.
+  return rows.filter((row) => utcTime(row) < end);
 }
 
 export function toZappiHours(minutes: ZappiMinute[], timeZone: string): ZappiHour[] {
-  const local = ({ yr, mon, dom, hr = 0, min = 0 }: ZappiMinute) =>
-    DateTime.utc(yr, mon, dom, hr, min).setZone(timeZone).toFormat('yyyy-MM-dd HH:00:00');
+  const local = (minute: ZappiMinute) => utcTime(minute).setZone(timeZone).toFormat('yyyy-MM-dd HH:00:00');
   return [...Map.groupBy(minutes, local)].map(([timestamp, rows]) => {
     const kWh = (...fields: Array<'imp' | 'exp' | 'gep' | `h${1 | 2 | 3}${'d' | 'b'}`>) =>
       rows.reduce((sum, row) => sum + fields.reduce((total, field) => total + (row[field] ?? 0), 0), 0) /

@@ -76,6 +76,11 @@ test.group('myenergi', (group) => {
     assert.equal(requests.at(-1)?.pathname, '/cgi-jday-Z20000002-2024-10-5-14-0-1380');
   });
 
+  test('leaves out the first minute of the next day', async ({ assert, cleanup }) => {
+    cleanup(stubMyenergi([MINUTE, { ...MINUTE, hr: 14 }]).restore);
+    assert.equal(await retrieveZappiDay(DAY), 1);
+  });
+
   test('stores each hour of the day', async ({ assert, cleanup }) => {
     cleanup(stubMyenergi([{ ...MINUTE, h1b: KWH }]).restore);
     await retrieveZappiDay(DAY);
