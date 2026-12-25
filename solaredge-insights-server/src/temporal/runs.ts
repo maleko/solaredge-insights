@@ -7,6 +7,7 @@ import type {
   orchestratorWorkflow,
   solarDailyTotalsWorkflow,
   solarReadingsWorkflow,
+  zappiReadingsWorkflow,
 } from '#temporal/workflows/index';
 
 export function runWorkflowId(startDate: string): string {
@@ -49,5 +50,13 @@ export function startFranklinRun(client: Client, range: DateRange) {
     args: [range],
     taskQueue: SOLAREDGE_TASK_QUEUE,
     workflowId: `workflow-franklinwh-${range.startDate}`,
+  });
+}
+
+export function startZappiRun(client: Client, range: DateRange) {
+  return client.workflow.start<typeof zappiReadingsWorkflow>('zappiReadingsWorkflow', {
+    args: [range],
+    taskQueue: SOLAREDGE_TASK_QUEUE,
+    workflowId: `workflow-zappi-${range.startDate}`,
   });
 }

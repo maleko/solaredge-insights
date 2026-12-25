@@ -12,6 +12,7 @@ import {
   startRun,
   startSolarDailyTotalsRun,
   startSolarReadingsRun,
+  startZappiRun,
 } from '#temporal/runs';
 import { FRANKLINWH_TASK_QUEUE, SOLAREDGE_TASK_QUEUE } from '#temporal/task_queues';
 import type { FranklinActivities } from '#temporal/types';
@@ -105,6 +106,17 @@ test.group('workflows', (group) => {
     };
     await runWithWorker(activities, async () => (await startSolarDailyTotalsRun(env.client, TWO_MONTHS)).result());
     assert.deepEqual(retrieved, ['2021-01', '2021-02']);
+  });
+
+  test('reports the first day that has Zappi readings', async ({ assert }) => {
+    const activities = {
+      findZappiDaysToRetrieve: async () => ['2021-01-30', '2021-01-31', '2021-02-01'],
+      retrieveZappiDay: async (day: string) => (day === '2021-01-30' ? 0 : 1440),
+    };
+    const { firstDay } = await runWithWorker(activities, async () =>
+      (await startZappiRun(env.client, TWO_MONTHS)).result(),
+    );
+    assert.equal(firstDay, '2021-01-31');
   });
 
   test('answers the current results query', async ({ assert }) => {

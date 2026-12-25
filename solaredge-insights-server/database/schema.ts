@@ -167,3 +167,39 @@ export class SolaredgeDaySchema extends BaseModel {
   @column()
   declare siteId: string
 }
+
+export class ZappiDaySchema extends BaseModel {
+  static $columns = ['day', 'id', 'minutes', 'rawMinutes', 'retrievedOn'] as const
+  $columns = ZappiDaySchema.$columns
+  @column()
+  declare day: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare minutes: number
+  @column()
+  declare rawMinutes: Buffer
+  @column()
+  declare retrievedOn: string
+}
+
+export class ZappiHourSchema extends BaseModel {
+  static $columns = ['chargeBoost', 'chargeGreen', 'day', 'gridExport', 'gridImport', 'id', 'solar', 'timestamp'] as const
+  $columns = ZappiHourSchema.$columns
+  @column()
+  declare chargeBoost: number
+  @column()
+  declare chargeGreen: number
+  @column()
+  declare day: string
+  @column()
+  declare gridExport: number
+  @column()
+  declare gridImport: number
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare solar: number
+  @column()
+  declare timestamp: string
+}
