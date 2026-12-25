@@ -54,6 +54,18 @@ test.group('battery costs', () => {
     assert.closeTo(costs.selfConsumptionCost, 2 * 0.2 + 6 * 0.3, 1e-9);
   });
 
+  test('prices each export at the feed-in price of its hour', ({ assert }) => {
+    const samples = [buildSample('12', { gridExport: 3 }), buildSample('18', { gridExport: 1 })];
+    const rate = buildRate({
+      schedule: [
+        { band: 'peak', from: 16, to: 23, feedInCostInDollars: 0.5 },
+        { band: 'offPeak', from: 23, to: 16 },
+      ],
+    });
+    const costs = calculateBatteryCosts(buildTotals({ gridExport: 8 }), samples, [rate]);
+    assert.closeTo(costs.feedInCost, 6 * 0.05 + 2 * 0.5, 1e-9);
+  });
+
   test('does not credit energy from a generator', ({ assert }) => {
     const samples = [buildSample('18', { home: 3, generator: 3 })];
     const costs = calculateBatteryCosts(buildTotals({ home: 3, generator: 3 }), samples, [buildRate()]);

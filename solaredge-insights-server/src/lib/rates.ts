@@ -12,6 +12,8 @@ export interface BandHours {
   from: number;
   to: number;
   days?: DayType;
+  costInDollars?: number;
+  feedInCostInDollars?: number;
 }
 
 export type Schedule = BandHours[];
@@ -42,14 +44,14 @@ export function dayTypeOf(day: string): DayType {
   return DateTime.fromISO(day).weekday > 5 ? 'weekends' : 'weekdays';
 }
 
-export function bandForHour(schedule: Schedule, dayType: DayType, hour: number): Band {
+export function bandHoursAt(schedule: Schedule, dayType: DayType, hour: number): BandHours {
   const matches = schedule.filter((entry) => (entry.days ?? dayType) === dayType && covers(entry, hour));
   if (matches.length !== 1) {
     throw new Error(
       `hour ${hour} on ${dayType} is in ${matches.length} bands of the schedule; it must be in exactly one`,
     );
   }
-  return matches[0].band;
+  return matches[0];
 }
 
 export function findRate<T extends RatePeriod>(rates: T[], day: string): T {
@@ -72,7 +74,7 @@ export function assertValidRates(rates: RatePeriod[]): void {
 
     try {
       for (const dayType of DAY_TYPES) {
-        for (let hour = 0; hour < 24; hour++) bandForHour(rate.schedule, dayType, hour);
+        for (let hour = 0; hour < 24; hour++) bandHoursAt(rate.schedule, dayType, hour);
       }
     } catch (error) {
       const { message } = error as Error;
