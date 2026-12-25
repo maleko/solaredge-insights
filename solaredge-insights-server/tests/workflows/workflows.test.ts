@@ -8,6 +8,7 @@ import type { DateRange } from '#lib/dates';
 import { getRunResult } from '#temporal/run_result';
 import { getCurrentResults, startFranklinRun, startRun } from '#temporal/runs';
 import { FRANKLINWH_TASK_QUEUE, SOLAREDGE_TASK_QUEUE } from '#temporal/task_queues';
+import type { FranklinActivities } from '#temporal/types';
 import { buildFranklinPower, buildFranklinTotals, captureError } from '../helpers.js';
 
 const TWO_MONTHS = { startDate: '2021-01-30', endDate: '2021-02-02' };
@@ -23,6 +24,27 @@ async function runWithWorker<T>(activities: object, run: () => Promise<T>): Prom
     activities,
   });
   return worker.runUntil(run);
+}
+
+async function runFranklin(fetchSamples: FranklinActivities['fetch_franklinwh_power_samples']) {
+  const stored: string[] = [];
+  const franklinWorker = await Worker.create({
+    connection: env.nativeConnection,
+    taskQueue: FRANKLINWH_TASK_QUEUE,
+    activities: {
+      fetch_franklinwh_power_samples: fetchSamples,
+      fetch_franklinwh_daily_totals: async ({ date }: { date: string }) => buildFranklinTotals(date),
+    },
+  });
+  const activities = {
+    storeFranklinDay: async (power: { date: string; samples: unknown[] }, daily: { totals: { day: string } }) => {
+      stored.push(`${power.date} ${power.samples.length} ${daily.totals.day}`);
+    },
+  };
+  const result = await franklinWorker.runUntil(() =>
+    runWithWorker(activities, async () => (await startFranklinRun(env.client, TWO_MONTHS)).result()),
+  );
+  return { stored, result };
 }
 
 test.group('workflows', (group) => {
@@ -100,28 +122,36 @@ test.group('workflows', (group) => {
   });
 
   test('stores what the franklinwh task queue returns for each day', async ({ assert }) => {
-    const stored: string[] = [];
-    const franklinWorker = await Worker.create({
-      connection: env.nativeConnection,
-      taskQueue: FRANKLINWH_TASK_QUEUE,
-      activities: {
-        fetch_franklinwh_power_samples: async ({ date }: { date: string }) => buildFranklinPower(3, date),
-        fetch_franklinwh_daily_totals: async ({ date }: { date: string }) => buildFranklinTotals(date),
-      },
-    });
-    const activities = {
-      storeFranklinDay: async (power: { date: string; samples: unknown[] }, daily: { totals: { day: string } }) => {
-        stored.push(`${power.date} ${power.samples.length} ${daily.totals.day}`);
-      },
-    };
-    await franklinWorker.runUntil(() =>
-      runWithWorker(activities, async () => (await startFranklinRun(env.client, TWO_MONTHS)).result()),
-    );
+    const { stored } = await runFranklin(async ({ date }) => buildFranklinPower(3, date));
     assert.deepEqual(stored, [
       '2021-01-30 3 2021-01-30',
       '2021-01-31 3 2021-01-31',
       '2021-02-01 3 2021-02-01',
       '2021-02-02 3 2021-02-02',
     ]);
+  });
+
+  test('continues after a day whose samples FranklinWH refuses', async ({ assert }) => {
+    const { result } = await runFranklin(async ({ date }) => {
+      if (date === '2021-01-31') throw ApplicationFailure.nonRetryable('HTTP 500', 'FranklinWHRequestError');
+      return buildFranklinPower(3, date);
+    });
+    assert.deepEqual(result, { ...TWO_MONTHS, samples: 9, daysWithoutSamples: ['2021-01-31'] });
+  });
+
+  test('stores the totals of a day whose samples FranklinWH refuses', async ({ assert }) => {
+    const { stored } = await runFranklin(async () => {
+      throw ApplicationFailure.nonRetryable('HTTP 500', 'FranklinWHRequestError');
+    });
+    assert.equal(stored[0], '2021-01-30 0 2021-01-30');
+  });
+
+  test('stops when FranklinWH refuses the sign-in', async ({ assert }) => {
+    const error = await captureError(() =>
+      runFranklin(async () => {
+        throw ApplicationFailure.nonRetryable('account locked', 'FranklinWHLoginError');
+      }),
+    );
+    assert.equal(error.name, 'WorkflowFailedError');
   });
 });

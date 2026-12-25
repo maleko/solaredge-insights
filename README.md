@@ -152,6 +152,8 @@ node ace franklinwh:pull --start 2026-11-01 --end 2026-11-30
 
 A day that was pulled before it ended is incomplete until you pull it again: its `retrieved_on` in `franklin_days` is not later than its `day`.
 
+FranklinWH has only the daily totals for some days, mostly the first months after an installation. The run stores the totals, continues, and lists these days in `daysWithoutSamples`. They are not priced with the FranklinWH data, because the price of energy depends on the hour.
+
 ## Savings with a battery
 
 A day with complete battery readings is priced with the FranklinWH data only. Every other day is priced with the SolarEdge readings only. No energy is counted twice, because the two sources are never mixed in one day.
