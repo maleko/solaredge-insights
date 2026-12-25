@@ -3,6 +3,7 @@ import env from '#start/env';
 import Bill from '#models/bill';
 import FranklinDay from '#models/franklin_day';
 import Reading from '#models/reading';
+import { type BreakEven, estimateBreakEven } from './break_even.js';
 import { COSTED_METERS, findDaysWithoutReadings } from './costs.js';
 import { type DateRange, getDateArray } from './dates.js';
 import { loadEnergyDays } from './energy_days.js';
@@ -38,6 +39,7 @@ export interface Insights {
   daysWithoutReadings: number;
   daysWithoutRate: number;
   bills: BillComparison[];
+  breakEven: BreakEven | null;
 }
 
 const UNIT_BY_LENGTH: Record<number, DateTimeUnit> = { 4: 'year', 7: 'month', 10: 'day' };
@@ -103,6 +105,11 @@ export async function getInsights(period?: string): Promise<Insights | null> {
     daysWithoutReadings: days.filter((day) => missing.has(day)).length,
   });
 
+  const cost = env.get('SYSTEM_COST_IN_DOLLARS');
+  const daySavings = [...daily]
+    .filter(([day]) => rateOf(day))
+    .map(([day, flows]) => ({ day, saving: flows.solarSaving + flows.batterySaving + flows.feedInSaving }));
+
   const days = getDateArray(range);
   const keyLength = period && period.length >= 7 ? 10 : 7;
   const buckets =
@@ -116,6 +123,7 @@ export async function getInsights(period?: string): Promise<Insights | null> {
       : [...Map.groupBy(days, (day) => day.slice(0, keyLength))].map(([key, group]) => ({ key, ...summarize(group) }));
 
   return {
+    breakEven: cost && !period ? estimateBreakEven(cost, daySavings, stored.endDate) : null,
     period: period ?? null,
     years: [...new Set(years)],
     buckets,

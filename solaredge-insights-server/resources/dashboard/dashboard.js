@@ -376,12 +376,39 @@ function tile(name, value, text) {
   );
 }
 
+const lifetimeFigure = el('div', { className: 'headline' });
+
+function figure(name, value, text = '') {
+  return el(
+    'div',
+    {},
+    el('p', { className: 'muted', textContent: name }),
+    el('p', { className: 'hero', textContent: value }),
+    el('p', { className: 'muted', textContent: text }),
+  );
+}
+
+function savedIn({ solarSaving, batterySaving, feedInSaving }) {
+  return solarSaving + batterySaving + feedInSaving;
+}
+
+function breakEvenFigure({ cost, saved, savingPerDay, date }, daysNotCounted) {
+  const value = saved >= cost ? 'Reached' : date ? label(date.slice(0, 7)) : 'Unknown';
+  const text = `${percent(saved, cost)} of ${dollars(cost)} saved, now about ${dollars(savingPerDay)} a day.`;
+  const gap = daysNotCounted > 0 ? ` ${daysNotCounted} days are not counted, so it can be earlier.` : '';
+  return figure('Estimated break-even', value, text + gap);
+}
+
+function renderLifetime({ totals, buckets, breakEven, daysWithoutReadings, daysWithoutRate }) {
+  lifetimeFigure.replaceChildren(figure(`Lifetime savings, since ${label(buckets[0].key)}`, dollars(savedIn(totals))));
+  if (breakEven) lifetimeFigure.append(breakEvenFigure(breakEven, daysWithoutReadings + daysWithoutRate));
+}
+
 function render(insights) {
   const { totals, days, daysWithoutReadings, daysWithoutRate, batteryDays, bills } = insights;
   const home = totals.solarToHome + totals.batteryToHome + totals.gridToHome;
   const own = totals.solarToHome + totals.batteryToHome;
   const solar = totals.solarToHome + totals.solarToBattery + totals.solarToGrid;
-  const saved = totals.solarSaving + totals.batterySaving + totals.feedInSaving;
   const notes = [
     daysWithoutReadings > 0 &&
       `${daysWithoutReadings} of ${days} days have no readings. The totals do not include them.`,
@@ -391,8 +418,12 @@ function render(insights) {
 
   drawings.length = 0;
   content.replaceChildren(
-    el('p', { className: 'muted', textContent: `Saved, ${insights.period ? label(insights.period) : 'all time'}` }),
-    el('p', { className: 'hero', textContent: dollars(saved) }),
+    el(
+      'div',
+      { className: 'headline' },
+      ...(insights.period ? [figure(`Saved, ${label(insights.period)}`, dollars(savedIn(totals)))] : []),
+      lifetimeFigure,
+    ),
     el(
       'div',
       { className: 'tiles' },
@@ -485,19 +516,25 @@ function renderNav({ period, years }) {
 
 let request = 0;
 
+async function fetchInsights(period) {
+  const response = await fetch(`/insights${period ? `?${new URLSearchParams({ period })}` : ''}`);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.message ?? body.errors?.[0]?.message ?? 'The server sent an error');
+  return body;
+}
+
 async function show() {
   const current = ++request;
   const period = location.hash.slice(1);
   main.setAttribute('aria-busy', 'true');
   tip.hidden = true;
   try {
-    const response = await fetch(`/insights${period ? `?${new URLSearchParams({ period })}` : ''}`);
-    const body = await response.json();
+    const body = await fetchInsights(period);
     if (current !== request) return;
-    if (!response.ok) throw new Error(body.message ?? body.errors?.[0]?.message ?? 'The server sent an error');
     main.dataset.period = period;
     renderNav(body);
     render(body);
+    if (!period) renderLifetime(body);
   } catch (error) {
     if (current === request) content.replaceChildren(el('p', { textContent: error.message }));
   } finally {
@@ -512,3 +549,5 @@ function load(period) {
 addEventListener('hashchange', show);
 new ResizeObserver(() => drawings.forEach((draw) => draw())).observe(main);
 await show();
+// A page that opens on one period gets the lifetime savings after it, because they take longer to calculate.
+if (!lifetimeFigure.hasChildNodes()) await fetchInsights().then(renderLifetime, () => {});
