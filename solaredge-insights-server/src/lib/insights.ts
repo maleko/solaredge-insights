@@ -6,8 +6,8 @@ import Reading from '#models/reading';
 import { type BreakEven, estimateBreakEven } from './break_even.js';
 import { COSTED_METERS, findDaysWithoutReadings } from './costs.js';
 import { type DateRange, getDateArray } from './dates.js';
-import type { EstimateTest } from './battery_estimates.js';
-import { loadBatteryEstimates, loadEnergyDays } from './energy_days.js';
+import { type EstimateGroup, loadEnergyDays, loadEstimates } from './energy_days.js';
+import type { EstimateTest } from './estimates.js';
 import { type Flows, type HourFlows, batteryFlows, solarEdgeFlows, sumFlows } from './flows.js';
 
 export interface Bucket extends Flows {
@@ -42,7 +42,7 @@ export interface Insights {
   daysWithoutRate: number;
   bills: BillComparison[];
   breakEven: BreakEven | null;
-  estimates: { days: number; saving: number; test: EstimateTest } | null;
+  estimates: Array<{ name: EstimateGroup['name']; days: number; saving: number; test: EstimateTest }>;
 }
 
 const UNIT_BY_LENGTH: Record<number, DateTimeUnit> = { 4: 'year', 7: 'month', 10: 'day' };
@@ -109,9 +109,10 @@ export async function getInsights(period?: string): Promise<Insights | null> {
   });
 
   const days = getDateArray(range);
-  const estimates = await loadBatteryEstimates(missing.intersection(new Set(days)));
-  const estimatedDays = [...(estimates?.savings ?? [])].map(([day, saving]) => ({ day, saving }));
-  const estimatedSaving = (group: string[]) => group.reduce((sum, day) => sum + (estimates?.savings.get(day) ?? 0), 0);
+  const estimates = await loadEstimates(missing.intersection(new Set(days)));
+  const estimatedDays = estimates.flatMap(({ savings }) => [...savings].map(([day, saving]) => ({ day, saving })));
+  const savingByDay = new Map(estimatedDays.map(({ day, saving }) => [day, saving]));
+  const estimatedSaving = (group: string[]) => group.reduce((sum, day) => sum + (savingByDay.get(day) ?? 0), 0);
 
   const cost = env.get('SYSTEM_COST_IN_DOLLARS');
   const daySavings = [...daily]
@@ -136,7 +137,12 @@ export async function getInsights(period?: string): Promise<Insights | null> {
 
   return {
     breakEven: cost && !period ? estimateBreakEven(cost, [...daySavings, ...estimatedDays], stored.endDate) : null,
-    estimates: estimates && { days: estimatedDays.length, saving: estimatedSaving(days), test: estimates.test },
+    estimates: estimates.map(({ name, savings, test }) => ({
+      name,
+      days: savings.size,
+      saving: estimatedSaving([...savings.keys()]),
+      test,
+    })),
     period: period ?? null,
     years: [...new Set(years)],
     buckets,

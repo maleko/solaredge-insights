@@ -1,6 +1,5 @@
-import { DateTime } from 'luxon';
 import { type BatteryDay, type BatterySample, calculateBatteryCosts } from './battery_costs.js';
-import { type RatePeriod, findRate } from './rates.js';
+import type { RatePeriod } from './rates.js';
 
 export interface DayTotals extends BatteryDay {
   solar: number | null;
@@ -23,9 +22,19 @@ export interface EstimateTest {
 const SIMILAR_DAYS = 10;
 // The estimated days are weeks away from the measured ones, so a test must not use the neighbours of its own day.
 const DAYS_LEFT_OUT = 15;
+// The test compares each tested day with all the references, so a page load tests only a part of a long history.
+const MOST_DAYS_TESTED = 400;
 const COMPARED = ['solar', 'home', 'gridImport', 'gridExport', 'batteryCharge', 'batteryDischarge'] as const;
 
-const dayNumber = (day: string) => DateTime.fromISO(day, { zone: 'utc' }).toMillis() / 86_400_000;
+const DAYS_IN_SEASON = 90;
+
+const dayNumber = (day: string) => Date.parse(day) / 86_400_000;
+
+// In quarters of a year, so that a day of the opposite season counts like a total that is two deviations away.
+function seasonDistance(a: string, b: string): number {
+  const days = Math.abs(dayNumber(a) - dayNumber(b)) % 365;
+  return Math.min(days, 365 - days) / DAYS_IN_SEASON;
+}
 
 function similarDays(totals: DayTotals, references: ReferenceDay[]): ReferenceDay[] {
   const scales = COMPARED.map((field) => {
@@ -36,7 +45,7 @@ function similarDays(totals: DayTotals, references: ReferenceDay[]): ReferenceDa
   const distance = (reference: ReferenceDay) =>
     COMPARED.reduce(
       (sum, field, index) => sum + ((totals[field] ?? 0) - (reference.totals[field] ?? 0)) ** 2 / scales[index],
-      0,
+      seasonDistance(totals.day, reference.totals.day) ** 2,
     );
   return references
     .map((reference) => ({ reference, distance: distance(reference) }))
@@ -53,12 +62,10 @@ export function estimateSaving(totals: DayTotals, references: ReferenceDay[], ra
   return calculateBatteryCosts(totals, samples, rates).totalCostSavings;
 }
 
-export function testEstimates(days: string[], references: ReferenceDay[], rates: RatePeriod[]): EstimateTest {
-  const plans = new Set(days.map((day) => findRate(rates, day)));
-  const results = references
-    .filter(({ totals: { day } }) =>
-      rates.some((rate) => plans.has(rate) && rate.startDate <= day && day <= rate.endDate),
-    )
+export function testEstimates(tested: ReferenceDay[], references: ReferenceDay[], rates: RatePeriod[]): EstimateTest {
+  const step = Math.ceil(tested.length / MOST_DAYS_TESTED);
+  const results = tested
+    .filter((_, index) => index % step === 0)
     .flatMap(({ totals, samples }) => {
       const day = dayNumber(totals.day);
       const others = references.filter((other) => Math.abs(dayNumber(other.totals.day) - day) > DAYS_LEFT_OUT);

@@ -4,6 +4,7 @@ import { test } from '@japa/runner';
 import Bill from '#models/bill';
 import ElectricRate from '#models/electric_rate';
 import Reading from '#models/reading';
+import SolaredgeDay from '#models/solaredge_day';
 import { storeFranklinDay } from '#temporal/activities/store_franklin_day';
 import { buildBill, buildFranklinPower, buildFranklinTotals, buildRate } from '../helpers.js';
 
@@ -20,6 +21,17 @@ function storeDay(day: string) {
       retrievedOn: '2021-12-01',
     })),
   );
+}
+
+function storeTotals(day: string, retrievedOn = '2021-12-01') {
+  return SolaredgeDay.create({
+    siteId: '12345',
+    day,
+    production: 10_000,
+    feedIn: 6000,
+    purchased: 8000,
+    retrievedOn,
+  });
 }
 
 test.group('insights', (group) => {
@@ -100,8 +112,9 @@ test.group('insights', (group) => {
     await storeFranklinDay(buildFranklinPower(3, '2021-10-10'), buildFranklinTotals('2021-10-10'));
     await storeFranklinDay(buildFranklinPower(0, '2021-10-11'), buildFranklinTotals('2021-10-11'));
     const { estimates, totals } = (await client.get('/insights')).body();
+    const [battery] = estimates;
     const measured = totals.solarSaving + totals.batterySaving + totals.feedInSaving;
-    assert.closeTo(estimates.saving, measured - 2 * 0.2 - 3 * 0.05, 1e-9);
+    assert.closeTo(battery.saving, measured - 2 * 0.2 - 3 * 0.05, 1e-9);
   });
 
   test('GET /insights keeps an estimate out of the measured savings', async ({ client, assert }) => {
@@ -114,7 +127,36 @@ test.group('insights', (group) => {
   test('GET /insights does not estimate a day that has readings', async ({ client, assert }) => {
     await storeFranklinDay(buildFranklinPower(3, '2021-10-10'), buildFranklinTotals('2021-10-10'));
     await storeFranklinDay(buildFranklinPower(0, '2021-10-12'), buildFranklinTotals('2021-10-12'));
-    assert.isNull((await client.get('/insights')).body().estimates);
+    assert.isEmpty((await client.get('/insights')).body().estimates);
+  });
+
+  test('GET /insights estimates a day without a battery from the SolarEdge totals', async ({ client, assert }) => {
+    await storeTotals('2021-10-11');
+    const [solar] = (await client.get('/insights')).body().estimates;
+    // The stored days have all their energy at noon.
+    assert.closeTo(solar.saving, 4 * 0.2 + 6 * 0.05, 1e-9);
+  });
+
+  test('GET /insights does not estimate from the totals of a day that had not ended', async ({ client, assert }) => {
+    await storeTotals('2021-10-11', '2021-10-11');
+    assert.isEmpty((await client.get('/insights')).body().estimates);
+  });
+
+  test('GET /insights compares a day with free hours only with other days with free hours', async ({
+    client,
+    assert,
+  }) => {
+    const [rate] = await ElectricRate.all();
+    const schedule = [
+      { band: 'peak' as const, from: 0, to: 12, costInDollars: 0 },
+      { band: 'peak' as const, from: 12, to: 24 },
+    ];
+    await rate.merge({ schedule }).save();
+    await storeFranklinDay(buildFranklinPower(3, '2021-10-12'), buildFranklinTotals('2021-10-12'));
+    await storeTotals('2021-10-11');
+    const { estimates } = (await client.get('/insights')).body();
+    // The battery day has all its use in the free hours, so only the feed-in credit stays.
+    assert.closeTo(estimates[0].saving, 6 * 0.05, 1e-9);
   });
 
   test('GET /insights has no break-even without a system cost', async ({ client, assert }) => {
