@@ -53,6 +53,18 @@ test.group('Energy flows', () => {
     assert.equal(flows()[2].gridToHome, 1);
   });
 
+  test('counts the grid energy of the free hours apart', ({ assert }) => {
+    const schedule = [
+      { band: 'offPeak' as const, from: 22, to: 24, costInDollars: 0 },
+      { band: 'peak' as const, from: 0, to: 22 },
+    ];
+    assert.equal(sumFlows(batteryFlows(TOTALS, SAMPLES, buildRate({ schedule }))).freeGridImport, 2);
+  });
+
+  test('counts no free energy when each hour has a price', ({ assert }) => {
+    assert.equal(sumFlows(flows()).freeGridImport, 0);
+  });
+
   test('gives no savings to a day without a rate', ({ assert }) => {
     assert.equal(sumFlows(batteryFlows(TOTALS, SAMPLES, undefined)).batterySaving, 0);
   });
