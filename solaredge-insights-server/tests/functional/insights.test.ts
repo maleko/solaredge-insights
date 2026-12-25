@@ -70,6 +70,18 @@ test.group('insights', (group) => {
     assert.closeTo(bills[0].saving, 4 * 0.2 + 6 * 0.05, 1e-9);
   });
 
+  test('GET /insights returns the bills after the last reading', async ({ client, assert }) => {
+    await Bill.create(buildBill({ startDate: '2024-01-01', endDate: '2024-01-31' }));
+    const { bills } = (await client.get('/insights')).body();
+    assert.equal(bills[0].daysWithoutReadings, 31);
+  });
+
+  test('GET /insights leaves out the bills of other periods', async ({ client, assert }) => {
+    await Bill.create(buildBill({ startDate: '2024-01-01', endDate: '2024-01-31' }));
+    const { bills } = (await client.get('/insights').qs({ period: '2021' })).body();
+    assert.lengthOf(bills, 0);
+  });
+
   test('GET /insights uses the battery readings of a day that has both', async ({ client, assert }) => {
     await storeFranklinDay(buildFranklinPower(3, '2021-10-10'), buildFranklinTotals('2021-10-10'));
     const { totals } = (await client.get('/insights').qs({ period: '2021-10-10' })).body();

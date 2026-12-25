@@ -273,6 +273,9 @@ function relation(r) {
 
 function billCards(bills) {
   const title = ({ retailer, startDate, endDate }) => `${retailer}, ${label(startDate)} to ${label(endDate)}`;
+  const measured = (field) => (bill) => (bill.daysWithoutReadings === bill.days ? null : bill[field]);
+  const saving = measured('saving');
+  const withoutSolar = (bill) => (bill.amount === null || saving(bill) === null ? null : bill.amount + bill.saving);
   const complete = ({ daysWithoutReadings, daysWithoutRate }) => daysWithoutReadings + daysWithoutRate === 0;
   const note = (bill) =>
     [
@@ -298,12 +301,12 @@ function billCards(bills) {
     bills.map((bill) => [
       title(bill),
       dollars(bill.amount),
-      dollars(bill.saving),
-      dollars(bill.amount === null ? null : bill.amount + bill.saving),
+      dollars(saving(bill)),
+      dollars(withoutSolar(bill)),
       kWh(bill.billedImport),
-      kWh(bill.gridImport),
+      kWh(measured('gridImport')(bill)),
       kWh(bill.billedFeedIn),
-      kWh(bill.solarToGrid),
+      kWh(measured('solarToGrid')(bill)),
       bill.daysWithoutReadings,
     ]),
   );
@@ -316,13 +319,13 @@ function billCards(bills) {
       {
         name: 'Without solar (bill + savings)',
         color: 'var(--context)',
-        value: ({ amount, saving }) => amount + saving,
+        value: withoutSolar,
       },
     ];
     cards.push(
       card({
         heading: 'Your bills, with and without solar',
-        text: 'A bill below zero is a credit. A day without readings makes the grey bar too low.',
+        text: 'A bill below zero is a credit. A day without readings makes the grey bar too low. A bill with no readings at all has no grey bar.',
         wide: true,
         series,
         draw: (width) => columns(width, { items: priced, series, unit: '$', format: dollars, title, tick, note }),

@@ -73,8 +73,9 @@ export async function getInsights(period?: string): Promise<Insights | null> {
   };
 
   const bills = await Bill.query()
-    .where('startDate', '<=', range.endDate)
-    .where('endDate', '>=', range.startDate)
+    .if(period, (query) =>
+      query.where('startDate', '<=', requested.endDate).where('endDate', '>=', requested.startDate),
+    )
     .orderBy('startDate');
   const loaded = {
     startDate: [range.startDate, ...bills.map(({ startDate }) => startDate)].toSorted()[0],
