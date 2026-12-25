@@ -176,6 +176,8 @@ node ace zappi:pull --start 2023-01-25 --end 2026-11-30
 
 It stores the energy into the car, and the grid and solar energy that the Zappi measured, for each hour. The reply with the values of each minute is stored too. myenergi has no official API for owners, so this uses the [community notes](https://github.com/twonk/MyEnergi-App-Api). A day that is already stored is not requested again.
 
+The dashboard shows what the car charging cost, and what the same energy would cost at the price at 18:00 of the same day. Grid energy costs the price of its hour. Energy from the panels or the battery costs the feed-in credit that it did not earn. The car takes the grid energy of an hour first, because without the car that energy would not be bought. This saving answers a different question from the solar and battery savings and overlaps with them, so it is not part of the total.
+
 ## Keeping the readings
 
 SolarEdge keeps hourly data for one year, so pull the readings regularly. On macOS, `scripts/daily.sh` starts the services that are not running, pulls the days that are missing from both sources, and writes a copy of the database to `~/Energy-Readings-Backup` (or `BACKUP_DIR`), one file for each month. The copy has no SolarEdge sign-in. Run the script once a day, for example with launchd. It shows a notification when a step fails. When the computer was asleep, launchd runs the script after it wakes, and the script pulls every day that was missed: SolarEdge for up to one year, FranklinWH from the last complete day, and older FranklinWH gaps for 30 days.

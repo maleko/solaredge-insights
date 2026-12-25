@@ -1,14 +1,18 @@
 import { DateTime, type DateTimeUnit } from 'luxon';
+import db from '@adonisjs/lucid/services/db';
 import env from '#start/env';
 import Bill from '#models/bill';
 import FranklinDay from '#models/franklin_day';
 import Reading from '#models/reading';
+import ZappiDay from '#models/zappi_day';
 import { type BreakEven, estimateBreakEven } from './break_even.js';
+import { type CarCharging, sumCarCharging } from './car_charging.js';
 import { COSTED_METERS, findDaysWithoutReadings } from './costs.js';
 import { type DateRange, getDateArray } from './dates.js';
 import { type EstimateGroup, loadEnergyDays, loadEstimates } from './energy_days.js';
 import type { EstimateTest } from './estimates.js';
 import { type Flows, type HourFlows, batteryFlows, solarEdgeFlows, sumFlows } from './flows.js';
+import type { RatePeriod } from './rates.js';
 
 export interface Bucket extends Flows {
   key: string;
@@ -43,6 +47,7 @@ export interface Insights {
   bills: BillComparison[];
   breakEven: BreakEven | null;
   estimates: Array<{ name: EstimateGroup['name']; days: number; saving: number; test: EstimateTest }>;
+  car: (CarCharging & { daysWithoutReadings: number }) | null;
 }
 
 const UNIT_BY_LENGTH: Record<number, DateTimeUnit> = { 4: 'year', 7: 'month', 10: 'day' };
@@ -64,6 +69,22 @@ async function storedRange(): Promise<DateRange | null> {
 function periodRange(period: string): DateRange {
   const start = DateTime.fromISO(period);
   return { startDate: start.toISODate()!, endDate: start.endOf(UNIT_BY_LENGTH[period.length]).toISODate()! };
+}
+
+async function loadCar(days: string[], rateOf: (day: string) => RatePeriod | undefined): Promise<Insights['car']> {
+  const stored = await ZappiDay.query().select('day').where('minutes', '>', 0).orderBy('day');
+  const measured = new Set(stored.map(({ day }) => day));
+  const chargerDays = days.filter((day) => stored.length > 0 && day >= stored[0].day);
+  if (chargerDays.length === 0) return null;
+  const hours = await db
+    .from('zappi_hours')
+    .select('timestamp', 'charge_green', 'charge_boost', 'grid_import')
+    .whereBetween('day', [chargerDays[0], chargerDays.at(-1)!])
+    .whereRaw('charge_green + charge_boost > 0');
+  return {
+    ...sumCarCharging(hours, rateOf),
+    daysWithoutReadings: chargerDays.filter((day) => !measured.has(day)).length,
+  };
 }
 
 export async function getInsights(period?: string): Promise<Insights | null> {
@@ -143,6 +164,7 @@ export async function getInsights(period?: string): Promise<Insights | null> {
       saving: estimatedSaving([...savings.keys()]),
       test,
     })),
+    car: await loadCar(days, rateOf),
     period: period ?? null,
     years: [...new Set(years)],
     buckets,

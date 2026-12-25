@@ -431,6 +431,23 @@ function estimateCard(estimates) {
   );
 }
 
+function carCard({ own, freeGrid, paidGrid, cost, costAtReference, daysWithoutReadings }) {
+  const charged = own + freeGrid + paidGrid;
+  const lines = [
+    `The car took ${kWh(charged)}: ${percent(freeGrid, charged)} from the grid in the free hours, ${percent(own, charged)} from your panels and battery, ${percent(paidGrid, charged)} from the grid at a price.`,
+    `This cost about ${dollars(cost)}, with the feed-in credit that you did not get. At the 18:00 price it would cost ${dollars(costAtReference)}.`,
+    'This compares the time of charging, so it overlaps with the solar and battery savings. Do not add it to them.',
+    daysWithoutReadings > 0 && `${daysWithoutReadings} days have no charger readings and are not counted.`,
+  ].filter(Boolean);
+  return el(
+    'section',
+    { className: 'card wide' },
+    el('h2', { textContent: 'Saved by charging the car at a cheap time' }),
+    el('p', { className: 'hero', textContent: dollars(costAtReference - cost) }),
+    ...lines.map((textContent) => el('p', { className: 'muted', textContent })),
+  );
+}
+
 function breakEvenFigure({ cost, saved, savingPerDay, date }, estimates, daysNotCounted) {
   const value = saved >= cost ? 'Reached' : date ? label(date.slice(0, 7)) : 'Unknown';
   const text = `${percent(saved, cost)} of ${dollars(cost)} saved${estimates.length > 0 ? ' with the estimates' : ''}, now about ${dollars(savingPerDay)} a day.`;
@@ -453,7 +470,7 @@ function gridText({ gridImport, freeGridImport, gridCost }) {
 }
 
 function render(insights) {
-  const { totals, days, daysWithoutReadings, daysWithoutRate, batteryDays, bills, estimates } = insights;
+  const { totals, days, daysWithoutReadings, daysWithoutRate, batteryDays, bills, estimates, car } = insights;
   const home = totals.solarToHome + totals.batteryToHome + totals.gridToHome;
   const own = totals.solarToHome + totals.batteryToHome;
   const solar = totals.solarToHome + totals.solarToBattery + totals.solarToGrid;
@@ -519,6 +536,7 @@ function render(insights) {
           { name: 'Estimate', color: 'var(--context)', field: 'estimatedSaving' },
         ],
       }),
+      ...(car ? [carCard(car)] : []),
       ...(estimates.length > 0 ? [estimateCard(estimates)] : []),
       ...billCards(bills),
     ),
