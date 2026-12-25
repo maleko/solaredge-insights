@@ -5,6 +5,8 @@ import Bill from '#models/bill';
 import ElectricRate from '#models/electric_rate';
 import Reading from '#models/reading';
 import SolaredgeDay from '#models/solaredge_day';
+import ZappiDay from '#models/zappi_day';
+import ZappiHour from '#models/zappi_hour';
 import { storeFranklinDay } from '#temporal/activities/store_franklin_day';
 import { buildBill, buildFranklinPower, buildFranklinTotals, buildRate } from '../helpers.js';
 
@@ -31,6 +33,19 @@ function storeTotals(day: string, retrievedOn = '2021-12-01') {
     feedIn: 6000,
     purchased: 8000,
     retrievedOn,
+  });
+}
+
+async function storeCarDay(day: string, minutes = 1440) {
+  await ZappiDay.create({ day, minutes, rawMinutes: Buffer.from(''), retrievedOn: '2021-12-01' });
+  await ZappiHour.create({
+    timestamp: `${day} 12:00:00`,
+    day,
+    chargeGreen: 0,
+    chargeBoost: 5,
+    gridImport: 5,
+    gridExport: 0,
+    solar: 0,
   });
 }
 
@@ -157,6 +172,23 @@ test.group('insights', (group) => {
     const { estimates } = (await client.get('/insights')).body();
     // The battery day has all its use in the free hours, so only the feed-in credit stays.
     assert.closeTo(estimates[0].saving, 6 * 0.05, 1e-9);
+  });
+
+  test('GET /insights returns the cost of the car charging', async ({ client, assert }) => {
+    await storeCarDay('2021-10-10');
+    const { car } = (await client.get('/insights')).body();
+    assert.closeTo(car.cost, 5 * 0.2, 1e-9);
+  });
+
+  test('GET /insights counts the days without charger readings after the first one', async ({ client, assert }) => {
+    await storeCarDay('2021-10-11');
+    const { car } = (await client.get('/insights')).body();
+    assert.equal(car.daysWithoutReadings, 1);
+  });
+
+  test('GET /insights has no car charging before the first charger reading', async ({ client, assert }) => {
+    await storeCarDay('2021-10-12');
+    assert.isNull((await client.get('/insights').qs({ period: '2021-10-10' })).body().car);
   });
 
   test('GET /insights has no break-even without a system cost', async ({ client, assert }) => {

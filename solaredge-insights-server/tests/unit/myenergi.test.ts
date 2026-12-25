@@ -55,6 +55,12 @@ test.group('myenergi', (group) => {
     assert.equal(toZappiHours([MINUTE], TIME_ZONE)[0].timestamp, '2024-06-10 12:00:00');
   });
 
+  test('puts both hours in one when the clock goes back', ({ assert }) => {
+    // 15:00 and 16:00 UTC are both 02:00 in Melbourne on 7 April 2024.
+    const minutes = [15, 16].map((hr) => ({ yr: 2024, mon: 4, dom: 6, hr, h1b: KWH }));
+    assert.equal(toZappiHours(minutes, TIME_ZONE)[0].charge_boost, 2);
+  });
+
   test('reads a missing hour and minute as zero', ({ assert }) => {
     const [{ timestamp }] = toZappiHours([{ yr: 2024, mon: 6, dom: 10 }], TIME_ZONE);
     assert.equal(timestamp, '2024-06-10 10:00:00');
