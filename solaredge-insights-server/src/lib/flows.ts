@@ -16,6 +16,7 @@ export interface Money {
   batterySaving: number;
   feedInSaving: number;
   gridCost: number;
+  freeGridImport: number;
 }
 
 export type Flows = EnergyFlows & Money;
@@ -35,6 +36,7 @@ export const NO_FLOWS: Flows = {
   batterySaving: 0,
   feedInSaving: 0,
   gridCost: 0,
+  freeGridImport: 0,
 };
 
 const FLOW_KEYS = Object.keys(NO_FLOWS) as Array<keyof Flows>;
@@ -46,7 +48,7 @@ export function sumFlows(items: Flows[]): Flows {
 }
 
 function price(energy: EnergyFlows, notFromGrid: number, timestamp: string, rate: RatePeriod | undefined): Money {
-  if (!rate) return { solarSaving: 0, batterySaving: 0, feedInSaving: 0, gridCost: 0 };
+  if (!rate) return { solarSaving: 0, batterySaving: 0, feedInSaving: 0, gridCost: 0, freeGridImport: 0 };
   const cost = getCost(rate, timestamp);
   return {
     solarSaving: energy.solarToHome * cost,
@@ -54,6 +56,7 @@ function price(energy: EnergyFlows, notFromGrid: number, timestamp: string, rate
     batterySaving: (notFromGrid - energy.solarToHome) * cost,
     feedInSaving: energy.solarToGrid * getFeedInCost(rate, timestamp),
     gridCost: energy.gridImport * cost,
+    freeGridImport: cost === 0 ? energy.gridImport : 0,
   };
 }
 

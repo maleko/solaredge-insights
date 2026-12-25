@@ -446,6 +446,12 @@ function renderLifetime({ totals, buckets, breakEven, estimates, daysWithoutRead
     );
 }
 
+function gridText({ gridImport, freeGridImport, gridCost }) {
+  const cost = `about ${dollars(gridCost)} without supply charges`;
+  if (freeGridImport === 0) return `Bought for ${cost}`;
+  return `${kWh(freeGridImport)} free, ${kWh(gridImport - freeGridImport)} bought for ${cost}`;
+}
+
 function render(insights) {
   const { totals, days, daysWithoutReadings, daysWithoutRate, batteryDays, bills, estimates } = insights;
   const home = totals.solarToHome + totals.batteryToHome + totals.gridToHome;
@@ -471,7 +477,7 @@ function render(insights) {
       { className: 'tiles' },
       tile('Home use', kWh(home), `${percent(own, home)} from your panels and battery`),
       tile('Solar produced', kWh(solar), `${percent(solar - totals.solarToGrid, solar)} kept, the rest sold`),
-      tile('Bought from the grid', kWh(totals.gridImport), `About ${dollars(totals.gridCost)} without supply charges`),
+      tile('From the grid', kWh(totals.gridImport), gridText(totals)),
       tile('Sold to the grid', kWh(totals.solarToGrid), `${dollars(totals.feedInSaving)} feed-in credit`),
     ),
     el('ul', { id: 'notes' }, ...notes.map((textContent) => el('li', { textContent }))),
