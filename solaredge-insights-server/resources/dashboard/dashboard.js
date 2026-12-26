@@ -393,6 +393,17 @@ function savedIn({ solarSaving, batterySaving, feedInSaving }) {
   return solarSaving + batterySaving + feedInSaving;
 }
 
+function savedFigure(name, { totals, estimates, buckets }) {
+  const estimated = sumOf(estimates, 'saving');
+  const keys = buckets.filter(({ estimatedSaving }) => estimatedSaving).map(({ key }) => label(key));
+  const span = keys.length > 1 ? ` between ${keys[0]} and ${keys.at(-1)}` : '';
+  const days = sumOf(estimates, 'days');
+  const measured = savedIn(totals);
+  const part = measured === 0 ? 'This' : `About ${dollars(estimated)} of this`;
+  const disclaimer = `${part} is an estimate, not a measurement, for ${days} ${days === 1 ? 'day' : 'days'} without hourly readings${span}.`;
+  return figure(name, dollars(measured + estimated), estimates.length > 0 ? disclaimer : '');
+}
+
 const ESTIMATED_DAYS = {
   solar: 'before the battery',
   solarFreeHours: 'before the battery, with free hours in the plan',
@@ -420,7 +431,7 @@ function estimateCard(estimates) {
     el('p', {
       className: 'muted',
       textContent:
-        'These days have daily totals but no readings by the hour. The hours come from the most similar days. The lifetime savings do not include this estimate.',
+        'These days have daily totals but no readings by the hour. The hours come from the most similar days. The savings at the top of the page include this estimate.',
     }),
     ...estimates.map(({ name, days, saving, test }) =>
       el('p', {
@@ -463,19 +474,18 @@ function carCard({ own, freeGrid, paidGrid, cost, costAtReference, petrolCost, p
   );
 }
 
-function breakEvenFigure({ cost, saved, savingPerDay, date }, estimates, daysNotCounted) {
+function breakEvenFigure({ cost, saved, savingPerDay, date }, daysNotCounted) {
   const value = saved >= cost ? 'Reached' : date ? label(date.slice(0, 7)) : 'Unknown';
-  const text = `${percent(saved, cost)} of ${dollars(cost)} saved${estimates.length > 0 ? ' with the estimates' : ''}, now about ${dollars(savingPerDay)} a day.`;
+  const text = `${percent(saved, cost)} of ${dollars(cost)} saved, now about ${dollars(savingPerDay)} a day.`;
   const gap = daysNotCounted > 0 ? ` ${daysNotCounted} days are not counted, so it can be earlier.` : '';
   return figure('Estimated break-even', value, text + gap);
 }
 
-function renderLifetime({ totals, buckets, breakEven, estimates, daysWithoutReadings, daysWithoutRate }) {
-  lifetimeFigure.replaceChildren(figure(`Lifetime savings, since ${label(buckets[0].key)}`, dollars(savedIn(totals))));
+function renderLifetime(insights) {
+  const { buckets, breakEven, estimates, daysWithoutReadings, daysWithoutRate } = insights;
+  lifetimeFigure.replaceChildren(savedFigure(`Lifetime savings, since ${label(buckets[0].key)}`, insights));
   if (breakEven)
-    lifetimeFigure.append(
-      breakEvenFigure(breakEven, estimates, daysWithoutReadings + daysWithoutRate - sumOf(estimates, 'days')),
-    );
+    lifetimeFigure.append(breakEvenFigure(breakEven, daysWithoutReadings + daysWithoutRate - sumOf(estimates, 'days')));
 }
 
 function gridText({ gridImport, freeGridImport, gridCost }) {
@@ -491,7 +501,7 @@ function render(insights) {
   const solar = totals.solarToHome + totals.solarToBattery + totals.solarToGrid;
   const notes = [
     daysWithoutReadings > 0 &&
-      `${daysWithoutReadings} of ${days} days have no readings. The totals do not include them.`,
+      `${daysWithoutReadings} of ${days} days have no readings. The energy totals do not include them.${estimates.length > 0 ? ` The savings include an estimate for ${sumOf(estimates, 'days')} of them.` : ''}`,
     daysWithoutRate > 0 && `${daysWithoutRate} days have no electric rate, so they show no savings.`,
     batteryDays === 0 && 'There are no battery readings in this period.',
   ].filter(Boolean);
@@ -501,7 +511,7 @@ function render(insights) {
     el(
       'div',
       { className: 'headline' },
-      ...(insights.period ? [figure(`Saved, ${label(insights.period)}`, dollars(savedIn(totals)))] : []),
+      ...(insights.period ? [savedFigure(`Saved, ${label(insights.period)}`, insights)] : []),
       lifetimeFigure,
     ),
     el(

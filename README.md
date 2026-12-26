@@ -121,11 +121,9 @@ Some days have daily totals but no readings by the hour. FranklinWH can refuse t
 
 A day before the battery is compared with the other days before the battery. If its plan has free hours, it is compared with the battery days that have free hours, calculated as if there were no battery, because a home uses energy differently when it is free. Run `node ace solaredge:pull --totals` to get the totals of SolarEdge.
 
-The estimates are on a card of their own, with their measured accuracy, and are not part of the measured savings.
+The savings at the top of the page include the estimates and say how much of the total is estimated. A card of their own shows the estimates and their accuracy. For the accuracy, the dashboard uses the same method on the measured days that have the same electric rates, without the 15 days before and after each one, and compares the result with the real savings.
 
-The card also shows the accuracy. The dashboard uses the same method on the measured days that have the same electric rates, without the 15 days before and after each one, and compares the result with the real savings.
-
-The dashboard shows the readings that are stored. It names the days that have no readings or no rate, because the totals do not include them. FranklinWH does not say where each kWh went, so on a battery day the home is assumed to take solar energy first, then the battery, then the grid. The total saving does not depend on this.
+The dashboard shows the readings that are stored. It names the days that have no readings or no rate, because the energy totals do not include them. FranklinWH does not say where each kWh went, so on a battery day the home is assumed to take solar energy first, then the battery, then the grid. The total saving does not depend on this.
 
 ### Importing bills
 
