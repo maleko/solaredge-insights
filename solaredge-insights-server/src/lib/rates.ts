@@ -1,4 +1,3 @@
-import { DateTime } from 'luxon';
 import { InputError } from './input_error.js';
 
 export const BANDS = ['peak', 'shoulder', 'offPeak'] as const;
@@ -41,7 +40,7 @@ function covers({ from, to }: BandHours, hour: number): boolean {
 }
 
 export function dayTypeOf(day: string): DayType {
-  return DateTime.fromISO(day).weekday > 5 ? 'weekends' : 'weekdays';
+  return [0, 6].includes(new Date(day).getUTCDay()) ? 'weekends' : 'weekdays';
 }
 
 export function bandHoursAt(schedule: Schedule, dayType: DayType, hour: number): BandHours {

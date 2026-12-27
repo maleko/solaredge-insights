@@ -1,21 +1,36 @@
 import env from '#start/env';
 import db from '@adonisjs/lucid/services/db';
+import type { ModelAttributes } from '@adonisjs/lucid/types/model';
 import ElectricRate from '#models/electric_rate';
 import FranklinDay from '#models/franklin_day';
-import FranklinPowerSample from '#models/franklin_power_sample';
-import Reading from '#models/reading';
 import SolaredgeDay from '#models/solaredge_day';
 import { type BatterySample, isUsableBatteryDay } from './battery_costs.js';
-import { getCost } from './costs.js';
+import { type MeterReading, getCost } from './costs.js';
 import { type DateRange, getDateArray } from './dates.js';
 import { type DayTotals, type EstimateTest, type ReferenceDay, estimateSaving, testEstimates } from './estimates.js';
+
+// Plain objects without the raw replies, because the estimates read each day thousands of times.
+async function loadFranklinDays(range?: [string, string]) {
+  const columns = FranklinDay.$columnsDefinitions.keys().filter((name) => !name.startsWith('raw'));
+  const days = await FranklinDay.query()
+    .select(...columns)
+    .if(range, (query) => query.whereBetween('day', range!));
+  return days.map(({ $attributes }) => $attributes as Omit<ModelAttributes<FranklinDay>, 'rawPower' | 'rawTotals'>);
+}
+
+type PowerSample = BatterySample & { day: string; solar: number | null; batteryDischarge: number | null };
 
 export async function loadEnergyDays({ startDate, endDate }: DateRange, meterTypes: string[]) {
   const days = [startDate, endDate] as [string, string];
   const rates = await ElectricRate.query().where('startDate', '<=', endDate).where('endDate', '>=', startDate);
-  const powerSamples = await FranklinPowerSample.query().whereBetween('day', days);
+  // Models make this load several times slower, because a year has about 100,000 samples.
+  const powerSamples: PowerSample[] = await db
+    .from('franklin_power_samples')
+    .select('day', 'timestamp', 'solar', 'home', 'generator')
+    .select({ gridImport: 'grid_import', gridExport: 'grid_export', batteryDischarge: 'battery_discharge', v2L: 'v2l' })
+    .whereBetween('day', days);
   const samples = Map.groupBy(powerSamples, ({ day }) => day);
-  const franklinDays = await FranklinDay.query().whereBetween('day', days);
+  const franklinDays = await loadFranklinDays(days);
   const batteryDays = franklinDays
     .filter((totals) => isUsableBatteryDay(totals) && samples.has(totals.day))
     .map((totals) => ({ totals, samples: samples.get(totals.day)! }));
@@ -24,10 +39,13 @@ export async function loadEnergyDays({ startDate, endDate }: DateRange, meterTyp
   const solarOnlyDays = new Set(getDateArray({ startDate, endDate })).difference(
     new Set(batteryDays.map(({ totals }) => totals.day)),
   );
-  const readings = await Reading.query()
-    .where('siteId', env.get('SITE_ID'))
+  const readings: Array<MeterReading & { day: string }> = await db
+    .from('readings')
+    .select('day', 'timestamp', 'value')
+    .select({ meterType: 'meter_type' })
+    .where('site_id', env.get('SITE_ID'))
     .whereBetween('day', days)
-    .whereIn('meterType', meterTypes);
+    .whereIn('meter_type', meterTypes);
 
   return {
     rates,
@@ -57,8 +75,7 @@ const NO_BATTERY = {
 const HOURS = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00:00`);
 
 async function loadBatteryReferences() {
-  const columns = FranklinDay.$columnsDefinitions.keys().filter((name) => !name.startsWith('raw'));
-  const franklinDays = await FranklinDay.query().select(...columns);
+  const franklinDays = await loadFranklinDays();
   const hours: Array<HourSample & { solar: number; missingSolar: number; spareSolar: number }> = await db
     .from('franklin_power_samples')
     .select('day', db.raw("substr(timestamp, 1, 13) || ':00:00' as timestamp"))
